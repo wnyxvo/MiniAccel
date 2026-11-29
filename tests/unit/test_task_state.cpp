@@ -1,4 +1,5 @@
 #include <atomic>
+#include <chrono>
 #include <thread>
 #include <vector>
 
@@ -123,4 +124,24 @@ int main() {
       canceled.transition(TaskState::Canceled, {StatusCode::Canceled, "closed"})
           .ok());
   CHECK(!canceled.transition(TaskState::WaitingDependencies).ok());
+
+  // Non-zero timeout leaves task state intact, and repeated waits stay
+  // consistent.
+  TaskRecord timed({1, 1, 4});
+  CHECK(timed.transition(TaskState::WaitingDependencies).ok());
+  CHECK(timed.transition(TaskState::Ready).ok());
+  CHECK(timed.transition(TaskState::Submitted).ok());
+  auto timeout_res = timed.wait(15);
+  CHECK(!timeout_res.ok() && timeout_res.status().code == StatusCode::Timeout);
+  CHECK(timed.query().state == TaskState::Submitted);
+  std::thread finisher([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    CHECK(timed.transition(TaskState::Completed).ok());
+  });
+  auto done_res = timed.wait(2000);
+  finisher.join();
+  CHECK(done_res.ok() && done_res.value().state == TaskState::Completed);
+  CHECK(timed.wait(0).ok() &&
+        timed.wait(10).value().state == TaskState::Completed);
+  CHECK(timed.query().state == TaskState::Completed);
 }

@@ -3,12 +3,16 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "backends/cpu/cpu_backend.hpp"
+#include "core/task_state.hpp"
 #include "test.hpp"
 using namespace miniaccel;
 using namespace miniaccel::internal;
@@ -284,6 +288,216 @@ static void ut010() {
     CHECK(life.destroyContext(c).ok());
   }
 }
+static void testTimeoutAndMultiProducerStress() {
+  // 1. Wait timeout leaves task state intact; task subsequently completes.
+  {
+    CpuBackend b(1, 8, 8);
+    CHECK(b.initialize().ok());
+    auto ctx = b.createContext({256, 8}).value();
+    TokenAllocator alloc(1, 1);
+    TaskRecord record(alloc.allocate().value());
+    CHECK(record.transition(TaskState::WaitingDependencies).ok());
+    CHECK(record.transition(TaskState::Ready).ok());
+    BackendCommand delay;
+    delay.opcode = Opcode::Delay;
+    delay.delay_ms = 80;
+    BackendTaskId id = 0;
+    CHECK(b.submit(ctx, delay, &id).ok());
+    CHECK(record.transition(TaskState::Submitted).ok());
+    auto timed = record.wait(10);
+    CHECK(!timed.ok() && timed.status().code == StatusCode::Timeout);
+    CHECK(record.query().state == TaskState::Submitted);
+    std::vector<BackendCompletion> done;
+    CHECK(b.pollCompletions(done, 3000).ok());
+    CHECK(done.size() == 1 && done[0].id == id && done[0].status.ok());
+    CHECK(record.transition(done[0].state, done[0].status).ok());
+    auto waited = record.wait(0);
+    CHECK(waited.ok() && waited.value().state == TaskState::Completed);
+    CHECK(b.destroyContext(ctx).ok());
+    b.shutdown();
+  }
+
+  // 2. 4 producers x 500 VectorAdd tasks with early-completion buffering.
+  {
+    constexpr size_t kProducers = 4;
+    constexpr size_t kPerProducer = 500;
+    constexpr size_t kTotalTasks = kProducers * kPerProducer;
+    constexpr size_t kFloatsPerTask = 16;
+    constexpr size_t kBytesPerTask = kFloatsPerTask * sizeof(float);
+    constexpr size_t kTotalBytes = kTotalTasks * kBytesPerTask;
+
+    CpuBackend backend(4, 64, 64);
+    CHECK(backend.initialize().ok());
+    auto ctx = backend.createContext({256, 16}).value();
+    auto buf_a = backend.allocateBuffer(ctx, kTotalBytes, 64).value();
+    auto buf_b = backend.allocateBuffer(ctx, kTotalBytes, 64).value();
+    auto buf_c = backend.allocateBuffer(ctx, kTotalBytes, 64).value();
+    auto* pa = static_cast<float*>(backend.mapBuffer(buf_a.handle).value());
+    auto* pb = static_cast<float*>(backend.mapBuffer(buf_b.handle).value());
+    for (size_t i = 0; i < kTotalTasks * kFloatsPerTask; ++i) {
+      pa[i] = static_cast<float>(i % 97) * 0.5f;
+      pb[i] = static_cast<float>(i % 53) * -0.25f;
+    }
+    CHECK(backend.unmapBuffer(buf_a.handle).ok());
+    CHECK(backend.unmapBuffer(buf_b.handle).ok());
+
+    TokenAllocator alloc(7, 1);
+    std::vector<std::shared_ptr<TaskRecord>> records(kTotalTasks);
+    std::mutex dispatch_mutex;
+    std::unordered_map<BackendTaskId, std::shared_ptr<TaskRecord>> pending;
+    std::unordered_map<BackendTaskId, BackendCompletion> early;
+
+    std::thread poller([&] {
+      std::vector<BackendCompletion> batch;
+      for (;;) {
+        batch.clear();
+        auto s = backend.pollCompletions(batch, 10);
+        if (s.code == StatusCode::Timeout) continue;
+        if (s.code == StatusCode::Closed) break;
+        CHECK(s.ok());
+        std::vector<std::pair<std::shared_ptr<TaskRecord>, BackendCompletion>>
+            ready;
+        {
+          std::lock_guard<std::mutex> lock(dispatch_mutex);
+          for (auto& c : batch) {
+            auto it = pending.find(c.id);
+            if (it != pending.end()) {
+              ready.emplace_back(std::move(it->second), std::move(c));
+              pending.erase(it);
+            } else {
+              CHECK(early.emplace(c.id, std::move(c)).second);
+            }
+          }
+        }
+        for (auto& item : ready)
+          CHECK(item.first->transition(item.second.state, item.second.status)
+                    .ok());
+      }
+    });
+
+    std::vector<std::thread> producers;
+    for (size_t p = 0; p < kProducers; ++p)
+      producers.emplace_back([&, p] {
+        for (size_t j = 0; j < kPerProducer; ++j) {
+          const size_t idx = p * kPerProducer + j;
+          auto token = alloc.allocate().value();
+          auto rec = std::make_shared<TaskRecord>(token);
+          CHECK(rec->transition(TaskState::WaitingDependencies).ok());
+          CHECK(rec->transition(TaskState::Ready).ok());
+          records[idx] = rec;
+
+          BackendCommand cmd;
+          cmd.opcode = Opcode::VectorAdd;
+          cmd.buffers = {buf_a.handle, buf_b.handle, buf_c.handle};
+          cmd.src_offset = idx * kBytesPerTask;
+          cmd.dst_offset = idx * kBytesPerTask;
+          cmd.bytes = kBytesPerTask;
+
+          BackendTaskId id = 0;
+          while (true) {
+            auto s = backend.submit(ctx, cmd, &id);
+            if (s.ok()) break;
+            CHECK(s.code == StatusCode::QueueFull);
+            std::this_thread::yield();
+          }
+          CHECK(rec->transition(TaskState::Submitted).ok());
+
+          bool has_early = false;
+          BackendCompletion early_comp;
+          {
+            std::lock_guard<std::mutex> lock(dispatch_mutex);
+            auto it = early.find(id);
+            if (it != early.end()) {
+              early_comp = std::move(it->second);
+              early.erase(it);
+              has_early = true;
+            } else {
+              CHECK(pending.emplace(id, rec).second);
+            }
+          }
+          if (has_early)
+            CHECK(rec->transition(early_comp.state, early_comp.status).ok());
+        }
+      });
+
+    for (auto& t : producers) t.join();
+
+    std::set<uint64_t> seqs;
+    for (size_t i = 0; i < kTotalTasks; ++i) {
+      auto res = records[i]->wait(5000);
+      CHECK(res.ok() && res.value().state == TaskState::Completed);
+      CHECK(seqs.insert(res.value().token.sequence).second);
+    }
+    CHECK(seqs.size() == kTotalTasks);
+
+    auto* pc = static_cast<float*>(backend.mapBuffer(buf_c.handle).value());
+    for (size_t i = 0; i < kTotalTasks * kFloatsPerTask; ++i) {
+      float a = static_cast<float>(i % 97) * 0.5f;
+      float b = static_cast<float>(i % 53) * -0.25f;
+      float ref = a + b;
+      CHECK(std::fabs(pc[i] - ref) <= 1e-6f + 1e-5f * std::fabs(ref));
+    }
+    CHECK(backend.unmapBuffer(buf_c.handle).ok());
+    CHECK(backend.releaseBuffer(buf_a.handle).ok());
+    CHECK(backend.releaseBuffer(buf_b.handle).ok());
+    CHECK(backend.releaseBuffer(buf_c.handle).ok());
+    CHECK(backend.destroyContext(ctx).ok());
+    backend.shutdown();
+    poller.join();
+    CHECK(pending.empty() && early.empty());
+  }
+
+  // 3. Concurrent shutdown with active producers and poller produces no
+  // deadlock
+  //    or lost completions.
+  for (int round = 0; round < 10; ++round) {
+    CpuBackend b(4, 32, 32);
+    CHECK(b.initialize().ok());
+    auto ctx = b.createContext({256, 16}).value();
+    std::mutex acc_mutex;
+    std::set<uint64_t> accepted, completed;
+    std::atomic<bool> start{false};
+
+    std::thread poller([&] {
+      std::vector<BackendCompletion> batch;
+      for (;;) {
+        batch.clear();
+        auto s = b.pollCompletions(batch, 5);
+        if (s.code == StatusCode::Timeout) continue;
+        if (s.code == StatusCode::Closed) break;
+        CHECK(s.ok());
+        std::lock_guard<std::mutex> lock(acc_mutex);
+        for (const auto& c : batch) CHECK(completed.insert(c.id).second);
+      }
+    });
+
+    std::vector<std::thread> producers;
+    for (int p = 0; p < 4; ++p)
+      producers.emplace_back([&] {
+        while (!start.load()) std::this_thread::yield();
+        BackendCommand nop;
+        for (int j = 0; j < 200; ++j) {
+          BackendTaskId id = 999999;
+          auto s = b.submit(ctx, nop, &id);
+          if (s.ok()) {
+            std::lock_guard<std::mutex> lock(acc_mutex);
+            CHECK(accepted.insert(id).second);
+          } else {
+            CHECK(s.code == StatusCode::QueueFull ||
+                  s.code == StatusCode::Closed);
+            CHECK(id == 999999);
+          }
+        }
+      });
+    start = true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    b.shutdown();
+    for (auto& t : producers) t.join();
+    poller.join();
+    CHECK(accepted == completed);
+    CHECK(b.destroyContext(ctx).ok());
+  }
+}
 int main(int argc, char** argv) {
   CHECK(argc == 2);
   auto name = std::string(argv[1]);
@@ -295,8 +509,9 @@ int main(int argc, char** argv) {
     ut008();
   else if (name == "009")
     ut009();
-  else if (name == "010")
+  else if (name == "010") {
     ut010();
-  else
+    testTimeoutAndMultiProducerStress();
+  } else
     std::abort();
 }
