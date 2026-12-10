@@ -1,0 +1,71 @@
+[  8%] Built target test_uapi
+[ 16%] Built target linux_process_mmap
+[ 20%] Building CXX object CMakeFiles/miniaccel.dir/src/runtime/runtime.cpp.o
+[ 24%] Linking CXX static library libminiaccel.a
+[ 36%] Built target miniaccel
+[ 40%] Linking CXX executable test_status
+[ 44%] Linking CXX executable test_bounded_queue
+[ 48%] Building CXX object CMakeFiles/test_task_state.dir/tests/unit/test_task_state.cpp.o
+[ 52%] Linking CXX executable test_thread_pool
+[ 56%] Building CXX object CMakeFiles/test_runtime.dir/tests/integration/test_runtime.cpp.o
+[ 60%] Linking CXX executable test_cpu_backend
+[ 64%] Built target test_status
+[ 68%] Built target test_bounded_queue
+[ 72%] Built target test_thread_pool
+[ 76%] Built target test_cpu_backend
+[ 80%] Linking CXX executable runtime_vector_add
+[ 84%] Linking CXX executable vector_add_demo
+[ 88%] Built target vector_add_demo
+[ 92%] Built target runtime_vector_add
+[ 96%] Linking CXX executable test_task_state
+[ 96%] Built target test_task_state
+[100%] Linking CXX executable test_runtime
+[100%] Built target test_runtime
+Internal ctest changing into directory: /home/w/MiniAccel/build/week2-release
+Test project /home/w/MiniAccel/build/week2-release
+      Start  1: status
+ 1/19 Test  #1: status ...........................   Passed    0.01 sec
+      Start  2: task_state
+ 2/19 Test  #2: task_state .......................   Passed    0.06 sec
+      Start  3: bounded_queue
+ 3/19 Test  #3: bounded_queue ....................   Passed    1.32 sec
+      Start  4: thread_pool
+ 4/19 Test  #4: thread_pool ......................   Passed    1.38 sec
+      Start  5: UT-006
+ 5/19 Test  #5: UT-006 ...........................   Passed    1.02 sec
+      Start  6: UT-007
+ 6/19 Test  #6: UT-007 ...........................   Passed    0.02 sec
+      Start  7: UT-008
+ 7/19 Test  #7: UT-008 ...........................   Passed    0.02 sec
+      Start  8: UT-009
+ 8/19 Test  #8: UT-009 ...........................   Passed    0.02 sec
+      Start  9: UT-010
+ 9/19 Test  #9: UT-010 ...........................   Passed    0.53 sec
+      Start 10: runtime_basic
+10/19 Test #10: runtime_basic ....................   Passed    0.02 sec
+      Start 11: runtime_event
+11/19 Test #11: runtime_event ....................   Passed    0.07 sec
+      Start 12: runtime_lifetime
+12/19 Test #12: runtime_lifetime .................***Skipped   0.01 sec
+      Start 13: runtime_failure
+13/19 Test #13: runtime_failure ..................***Skipped   0.01 sec
+      Start 14: runtime_stress
+14/19 Test #14: runtime_stress ...................   Passed    0.79 sec
+      Start 15: runtime_fast
+15/19 Test #15: runtime_fast .....................   Passed    6.83 sec
+      Start 16: uapi_layout
+16/19 Test #16: uapi_layout ......................   Passed    0.01 sec
+      Start 17: linux_process_mmap
+17/19 Test #17: linux_process_mmap ...............   Passed    0.03 sec
+      Start 18: runtime_vector_add
+18/19 Test #18: runtime_vector_add ...............   Passed    0.02 sec
+      Start 19: example_vector_add
+19/19 Test #19: example_vector_add ...............   Passed    0.04 sec
+
+100% tests passed, 0 tests failed out of 19
+
+Total Test time (real) =  12.25 sec
+
+The following tests did not run:
+	 12 - runtime_lifetime (Skipped)
+	 13 - runtime_failure (Skipped)

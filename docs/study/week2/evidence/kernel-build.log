@@ -1,0 +1,17 @@
+make: Entering directory '/usr/src/linux-headers-7.0.0-44-generic'
+make[1]: Entering directory '/tmp/miniaccel-week2/hello'
+warning: the compiler differs from the one used to build the kernel
+  The kernel was built by: x86_64-linux-gnu-gcc-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+  You are using:           gcc-13 (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+warning: pahole version differs from the one used to build the kernel
+  The kernel was built with: 125
+  You are using:             0
+  CC [M]  hello_miniaccel.o
+  MODPOST Module.symvers
+  CC [M]  hello_miniaccel.mod.o
+  CC [M]  .module-common.o
+  LD [M]  hello_miniaccel.ko
+  BTF [M] hello_miniaccel.ko
+Skipping BTF generation for hello_miniaccel.ko due to unavailability of vmlinux
+make[1]: Leaving directory '/tmp/miniaccel-week2/hello'
+make: Leaving directory '/usr/src/linux-headers-7.0.0-44-generic'

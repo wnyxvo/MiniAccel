@@ -207,8 +207,12 @@ Status CpuBackend::submit(BackendContextHandle ctx, const BackendCommand& cmd,
     // Input/output alias is unsupported even for disjoint ranges.
     return {StatusCode::InvalidArgument, "vector input/output alias"};
   }
-  if (context->second.inflight >= context->second.limit)
+  if (context->second.inflight >= context->second.limit) {
+#ifndef NDEBUG
+    queue_full_count_.fetch_add(1);
+#endif
     return {StatusCode::QueueFull, "context inflight full"};
+  }
   auto slot = std::find_if(slots_.begin(), slots_.end(),
                            [](const Slot& s) { return !s.used; });
   if (slot == slots_.end())
@@ -230,6 +234,13 @@ Status CpuBackend::submit(BackendContextHandle ctx, const BackendCommand& cmd,
     job.work = [this, index, ctx, refs = std::move(refs), opcode, src, dst,
                 bytes, fill, delay] {
 #ifndef NDEBUG
+      {
+        std::unique_lock<std::mutex> lock(test_mutex_);
+        test_cv_.wait(lock, [this, opcode] {
+          return !test_paused_ &&
+                 (opcode != Opcode::Delay || !test_delays_paused_);
+        });
+      }
       if (fail_next_.exchange(false))
         throw std::runtime_error("injected CPU execution failure");
 #endif
@@ -328,6 +339,26 @@ Status CpuBackend::pollCompletions(std::vector<BackendCompletion>& out,
     }
   return {};
 }
+#ifndef NDEBUG
+void CpuBackend::pauseExecutionsForTest() {
+  std::lock_guard<std::mutex> lock(test_mutex_);
+  test_paused_ = true;
+}
+void CpuBackend::resumeExecutionsForTest() {
+  std::lock_guard<std::mutex> lock(test_mutex_);
+  test_paused_ = false;
+  test_cv_.notify_all();
+}
+void CpuBackend::pauseDelaysForTest() {
+  std::lock_guard<std::mutex> lock(test_mutex_);
+  test_delays_paused_ = true;
+}
+void CpuBackend::resumeDelaysForTest() {
+  std::lock_guard<std::mutex> lock(test_mutex_);
+  test_delays_paused_ = false;
+  test_cv_.notify_all();
+}
+#endif
 void CpuBackend::shutdown() noexcept {
   std::lock_guard<std::mutex> shutdown_lock(shutdown_mutex_);
   {

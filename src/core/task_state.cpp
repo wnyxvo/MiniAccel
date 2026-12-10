@@ -3,6 +3,12 @@
 #include <chrono>
 #include <limits>
 namespace miniaccel::internal {
+uint64_t steadyNowNs() noexcept {
+  return static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(
+          std::chrono::steady_clock::now().time_since_epoch())
+          .count());
+}
 Result<TaskToken> TokenAllocator::allocate() {
   std::lock_guard<std::mutex> lock(mutex_);
   if (!context_ || !generation_ || !next_)
@@ -39,8 +45,40 @@ Status TaskRecord::transition(TaskState next, Status status, bool confirmed) {
     return {StatusCode::InvalidArgument, "invalid task transition or status"};
   result_.state = next;
   result_.status = std::move(status);
-  if (terminal(next)) cv_.notify_all();
+  if (terminal(next)) {
+    times_.terminal_ns = steadyNowNs();
+    cv_.notify_all();
+  }
   return {};
+}
+Status TaskRecord::completeMarker() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (result_.state != TaskState::Ready)
+    return {StatusCode::InvalidArgument, "marker is not ready"};
+  result_.state = TaskState::Completed;
+  times_.terminal_ns = steadyNowNs();
+  cv_.notify_all();
+  return {};
+}
+void TaskRecord::markAccepted() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  times_.accepted_ns = steadyNowNs();
+}
+void TaskRecord::markReady() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  times_.ready_ns = steadyNowNs();
+}
+void TaskRecord::markBackendSubmit(uint64_t timestamp) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  times_.backend_submit_ns = timestamp;
+}
+void TaskRecord::markBackendComplete(uint64_t timestamp) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  times_.backend_complete_ns = timestamp;
+}
+TaskTimes TaskRecord::times() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return times_;
 }
 TaskResult TaskRecord::query() const {
   std::lock_guard<std::mutex> lock(mutex_);

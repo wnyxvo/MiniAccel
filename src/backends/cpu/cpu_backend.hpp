@@ -21,8 +21,8 @@ class CpuBackend final : public IBackend {
   Result<BackendBuffer> allocateBuffer(BackendContextHandle, size_t,
                                        size_t) override;
   Status releaseBuffer(BackendBufferHandle) override;
-  Result<void*> mapBuffer(BackendBufferHandle);
-  Status unmapBuffer(BackendBufferHandle);
+  Result<void*> mapBuffer(BackendBufferHandle) override;
+  Status unmapBuffer(BackendBufferHandle) override;
   Status submit(BackendContextHandle, const BackendCommand&,
                 BackendTaskId*) override;
   Status pollCompletions(std::vector<BackendCompletion>&,
@@ -30,6 +30,13 @@ class CpuBackend final : public IBackend {
   void shutdown() noexcept override;
 #ifndef NDEBUG
   void failNextExecutionForTest() noexcept { fail_next_.store(true); }
+  void pauseExecutionsForTest();
+  void resumeExecutionsForTest();
+  void pauseDelaysForTest();
+  void resumeDelaysForTest();
+  uint64_t queueFullCountForTest() const noexcept {
+    return queue_full_count_.load();
+  }
 #endif
  private:
   struct Context {
@@ -54,6 +61,11 @@ class CpuBackend final : public IBackend {
   bool initialized_{false}, stopping_{false}, stopped_{false};
 #ifndef NDEBUG
   std::atomic<bool> fail_next_{false};
+  std::atomic<uint64_t> queue_full_count_{0};
+  std::mutex test_mutex_;
+  std::condition_variable test_cv_;
+  bool test_paused_{false};
+  bool test_delays_paused_{false};
 #endif
 };
 }  // namespace miniaccel::internal

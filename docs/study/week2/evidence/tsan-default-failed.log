@@ -1,0 +1,145 @@
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Configuring done (1.6s)
+-- Generating done (0.1s)
+-- Build files have been written to: /home/w/MiniAccel/build/week2-tsan
+[  8%] Building CXX object CMakeFiles/test_uapi.dir/tests/integration/test_uapi.cpp.o
+[  8%] Building CXX object CMakeFiles/linux_process_mmap.dir/examples/week2/linux_process_mmap.cpp.o
+[ 12%] Building CXX object CMakeFiles/miniaccel.dir/src/core/thread_pool.cpp.o
+[ 16%] Building CXX object CMakeFiles/miniaccel.dir/src/core/task_state.cpp.o
+[ 20%] Linking CXX executable test_uapi
+[ 20%] Built target test_uapi
+[ 24%] Building CXX object CMakeFiles/miniaccel.dir/src/backends/cpu/cpu_backend.cpp.o
+[ 28%] Linking CXX executable linux_process_mmap
+[ 32%] Building CXX object CMakeFiles/miniaccel.dir/src/runtime/runtime.cpp.o
+[ 32%] Built target linux_process_mmap
+[ 36%] Linking CXX static library libminiaccel.a
+[ 36%] Built target miniaccel
+[ 40%] Building CXX object CMakeFiles/test_status.dir/tests/unit/test_status.cpp.o
+[ 44%] Building CXX object CMakeFiles/test_bounded_queue.dir/tests/unit/test_bounded_queue.cpp.o
+[ 48%] Building CXX object CMakeFiles/test_task_state.dir/tests/unit/test_task_state.cpp.o
+[ 52%] Building CXX object CMakeFiles/test_thread_pool.dir/tests/unit/test_thread_pool.cpp.o
+[ 56%] Linking CXX executable test_status
+[ 56%] Built target test_status
+[ 60%] Building CXX object CMakeFiles/test_cpu_backend.dir/tests/integration/test_cpu_backend.cpp.o
+[ 64%] Linking CXX executable test_task_state
+[ 68%] Linking CXX executable test_bounded_queue
+[ 68%] Built target test_task_state
+[ 68%] Built target test_bounded_queue
+[ 72%] Building CXX object CMakeFiles/test_runtime.dir/tests/integration/test_runtime.cpp.o
+[ 76%] Building CXX object CMakeFiles/runtime_vector_add.dir/examples/week2/runtime_vector_add.cpp.o
+[ 80%] Linking CXX executable test_thread_pool
+[ 80%] Built target test_thread_pool
+[ 84%] Building CXX object CMakeFiles/vector_add_demo.dir/examples/vector_add.cpp.o
+[ 88%] Linking CXX executable runtime_vector_add
+[ 88%] Built target runtime_vector_add
+[ 92%] Linking CXX executable test_cpu_backend
+[ 92%] Built target test_cpu_backend
+[ 96%] Linking CXX executable test_runtime
+[ 96%] Built target test_runtime
+[100%] Linking CXX executable vector_add_demo
+[100%] Built target vector_add_demo
+Internal ctest changing into directory: /home/w/MiniAccel/build/week2-tsan
+Test project /home/w/MiniAccel/build/week2-tsan
+      Start  1: status
+ 1/19 Test  #1: status ...........................***Failed    0.07 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x632af0765000-0x632af0767000
+
+      Start  2: task_state
+ 2/19 Test  #2: task_state .......................***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x615ff107c000-0x615ff107f000
+
+      Start  3: bounded_queue
+ 3/19 Test  #3: bounded_queue ....................   Passed    4.06 sec
+      Start  4: thread_pool
+ 4/19 Test  #4: thread_pool ......................***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x5e8807b81000-0x5e8807b84000
+
+      Start  5: UT-006
+ 5/19 Test  #5: UT-006 ...........................***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x7031b4c72000-0x7031b5100000
+
+      Start  6: UT-007
+ 6/19 Test  #6: UT-007 ...........................***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x5c9ecebcf000-0x5c9ecebd3000
+
+      Start  7: UT-008
+ 7/19 Test  #7: UT-008 ...........................***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x5eb78580d000-0x5eb785811000
+
+      Start  8: UT-009
+ 8/19 Test  #8: UT-009 ...........................***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x5c0200a5a000-0x5c0200a5e000
+
+      Start  9: UT-010
+ 9/19 Test  #9: UT-010 ...........................***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x62e721e1d000-0x62e721e21000
+
+      Start 10: runtime_basic
+10/19 Test #10: runtime_basic ....................***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x5a72ec229000-0x5a72ec22e000
+
+      Start 11: runtime_event
+11/19 Test #11: runtime_event ....................***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x5c4cee90a000-0x5c4cee90f000
+
+      Start 12: runtime_lifetime
+12/19 Test #12: runtime_lifetime .................***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x704fce072000-0x704fce500000
+
+      Start 13: runtime_failure
+13/19 Test #13: runtime_failure ..................***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x5a8b552ad000-0x5a8b552b2000
+
+      Start 14: runtime_stress
+14/19 Test #14: runtime_stress ...................   Passed    2.63 sec
+      Start 15: runtime_fast
+15/19 Test #15: runtime_fast .....................***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x5db901ef7000-0x5db901efc000
+
+      Start 16: uapi_layout
+16/19 Test #16: uapi_layout ......................***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x633717921000-0x633717922000
+
+      Start 17: linux_process_mmap
+17/19 Test #17: linux_process_mmap ...............***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x64ef090d9000-0x64ef090db000
+
+      Start 18: runtime_vector_add
+18/19 Test #18: runtime_vector_add ...............***Failed    0.05 sec
+FATAL: ThreadSanitizer: unexpected memory mapping 0x794791472000-0x794791900000
+
+      Start 19: example_vector_add
+19/19 Test #19: example_vector_add ...............***Exception: SegFault  1.02 sec
+
+
+11% tests passed, 17 tests failed out of 19
+
+Total Test time (real) =   8.53 sec
+
+The following tests FAILED:
+	  1 - status (Failed)
+	  2 - task_state (Failed)
+	  4 - thread_pool (Failed)
+	  5 - UT-006 (Failed)
+	  6 - UT-007 (Failed)
+	  7 - UT-008 (Failed)
+	  8 - UT-009 (Failed)
+	  9 - UT-010 (Failed)
+	 10 - runtime_basic (Failed)
+	 11 - runtime_event (Failed)
+	 12 - runtime_lifetime (Failed)
+	 13 - runtime_failure (Failed)
+	 15 - runtime_fast (Failed)
+	 16 - uapi_layout (Failed)
+	 17 - linux_process_mmap (Failed)
+	 18 - runtime_vector_add (Failed)
+	 19 - example_vector_add (SEGFAULT)
+Errors while running CTest

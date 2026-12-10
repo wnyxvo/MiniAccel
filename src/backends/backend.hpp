@@ -67,6 +67,8 @@ class IBackend {
   virtual Result<BackendBuffer> allocateBuffer(BackendContextHandle, size_t,
                                                size_t) = 0;
   virtual Status releaseBuffer(BackendBufferHandle) = 0;
+  virtual Result<void*> mapBuffer(BackendBufferHandle) = 0;
+  virtual Status unmapBuffer(BackendBufferHandle) = 0;
   virtual Status submit(BackendContextHandle, const BackendCommand&,
                         BackendTaskId*) = 0;
   virtual Status pollCompletions(std::vector<BackendCompletion>&,

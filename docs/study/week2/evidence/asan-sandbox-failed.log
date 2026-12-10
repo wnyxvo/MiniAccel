@@ -1,0 +1,194 @@
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD
+-- Performing Test CMAKE_HAVE_LIBC_PTHREAD - Success
+-- Found Threads: TRUE
+-- Configuring done (1.7s)
+-- Generating done (0.1s)
+-- Build files have been written to: /home/w/MiniAccel/build/week2-asan
+[ 16%] Building CXX object CMakeFiles/linux_process_mmap.dir/examples/week2/linux_process_mmap.cpp.o
+[ 16%] Building CXX object CMakeFiles/test_uapi.dir/tests/integration/test_uapi.cpp.o
+[ 16%] Building CXX object CMakeFiles/miniaccel.dir/src/core/task_state.cpp.o
+[ 16%] Building CXX object CMakeFiles/miniaccel.dir/src/core/thread_pool.cpp.o
+[ 20%] Linking CXX executable test_uapi
+[ 20%] Built target test_uapi
+[ 24%] Building CXX object CMakeFiles/miniaccel.dir/src/backends/cpu/cpu_backend.cpp.o
+[ 28%] Linking CXX executable linux_process_mmap
+[ 28%] Built target linux_process_mmap
+[ 32%] Building CXX object CMakeFiles/miniaccel.dir/src/runtime/runtime.cpp.o
+[ 36%] Linking CXX static library libminiaccel.a
+[ 36%] Built target miniaccel
+[ 40%] Building CXX object CMakeFiles/test_task_state.dir/tests/unit/test_task_state.cpp.o
+[ 44%] Building CXX object CMakeFiles/test_status.dir/tests/unit/test_status.cpp.o
+[ 52%] Building CXX object CMakeFiles/test_thread_pool.dir/tests/unit/test_thread_pool.cpp.o
+[ 52%] Building CXX object CMakeFiles/test_bounded_queue.dir/tests/unit/test_bounded_queue.cpp.o
+[ 56%] Linking CXX executable test_status
+[ 56%] Built target test_status
+[ 60%] Building CXX object CMakeFiles/test_cpu_backend.dir/tests/integration/test_cpu_backend.cpp.o
+[ 64%] Linking CXX executable test_bounded_queue
+[ 68%] Linking CXX executable test_task_state
+[ 68%] Built target test_bounded_queue
+[ 68%] Built target test_task_state
+[ 72%] Building CXX object CMakeFiles/test_runtime.dir/tests/integration/test_runtime.cpp.o
+[ 76%] Building CXX object CMakeFiles/runtime_vector_add.dir/examples/week2/runtime_vector_add.cpp.o
+[ 80%] Linking CXX executable test_thread_pool
+[ 80%] Built target test_thread_pool
+[ 84%] Building CXX object CMakeFiles/vector_add_demo.dir/examples/vector_add.cpp.o
+[ 88%] Linking CXX executable runtime_vector_add
+[ 88%] Built target runtime_vector_add
+[ 92%] Linking CXX executable test_cpu_backend
+[ 92%] Built target test_cpu_backend
+[ 96%] Linking CXX executable test_runtime
+[100%] Linking CXX executable vector_add_demo
+[100%] Built target test_runtime
+[100%] Built target vector_add_demo
+Internal ctest changing into directory: /home/w/MiniAccel/build/week2-asan
+Test project /home/w/MiniAccel/build/week2-asan
+      Start  1: status
+ 1/19 Test  #1: status ...........................***Failed    0.07 sec
+==260==LeakSanitizer has encountered a fatal error.
+==260==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==260==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  2: task_state
+ 2/19 Test  #2: task_state .......................***Failed    0.16 sec
+==262==LeakSanitizer has encountered a fatal error.
+==262==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==262==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  3: bounded_queue
+ 3/19 Test  #3: bounded_queue ....................***Failed    4.12 sec
+==285==LeakSanitizer has encountered a fatal error.
+==285==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==285==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  4: thread_pool
+ 4/19 Test  #4: thread_pool ......................***Failed    5.39 sec
+==395==LeakSanitizer has encountered a fatal error.
+==395==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==395==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  5: UT-006
+ 5/19 Test  #5: UT-006 ...........................***Failed    1.06 sec
+==901==LeakSanitizer has encountered a fatal error.
+==901==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==901==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  6: UT-007
+ 6/19 Test  #6: UT-007 ...........................***Failed    0.05 sec
+==911==LeakSanitizer has encountered a fatal error.
+==911==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==911==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  7: UT-008
+ 7/19 Test  #7: UT-008 ...........................***Failed    0.05 sec
+==915==LeakSanitizer has encountered a fatal error.
+==915==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==915==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  8: UT-009
+ 8/19 Test  #8: UT-009 ...........................***Failed    0.05 sec
+==919==LeakSanitizer has encountered a fatal error.
+==919==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==919==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start  9: UT-010
+ 9/19 Test  #9: UT-010 ...........................***Failed    3.77 sec
+==923==LeakSanitizer has encountered a fatal error.
+==923==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==923==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start 10: runtime_basic
+10/19 Test #10: runtime_basic ....................***Failed    0.11 sec
+==1053==LeakSanitizer has encountered a fatal error.
+==1053==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1053==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start 11: runtime_event
+11/19 Test #11: runtime_event ....................***Failed    0.27 sec
+==1067==LeakSanitizer has encountered a fatal error.
+==1067==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1067==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start 12: runtime_lifetime
+12/19 Test #12: runtime_lifetime .................***Failed    0.09 sec
+==1075==LeakSanitizer has encountered a fatal error.
+==1075==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1075==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start 13: runtime_failure
+13/19 Test #13: runtime_failure ..................***Failed    0.09 sec
+==1084==LeakSanitizer has encountered a fatal error.
+==1084==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1084==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start 14: runtime_stress
+14/19 Test #14: runtime_stress ...................***Failed    2.60 sec
+==1092==LeakSanitizer has encountered a fatal error.
+==1092==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1092==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start 15: runtime_fast
+15/19 Test #15: runtime_fast .....................***Failed   15.70 sec
+==1160==LeakSanitizer has encountered a fatal error.
+==1160==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1160==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start 16: uapi_layout
+16/19 Test #16: uapi_layout ......................***Failed    0.03 sec
+==1168==LeakSanitizer has encountered a fatal error.
+==1168==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1168==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start 17: linux_process_mmap
+17/19 Test #17: linux_process_mmap ...............***Failed    0.07 sec
+==1171==LeakSanitizer has encountered a fatal error.
+==1171==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1171==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+exec child failed: Success
+==1170==LeakSanitizer has encountered a fatal error.
+==1170==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1170==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start 18: runtime_vector_add
+18/19 Test #18: runtime_vector_add ...............***Failed    0.11 sec
+==1174==LeakSanitizer has encountered a fatal error.
+==1174==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1174==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+      Start 19: example_vector_add
+19/19 Test #19: example_vector_add ...............***Failed    0.09 sec
+==1182==LeakSanitizer has encountered a fatal error.
+==1182==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==1182==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+
+0% tests passed, 19 tests failed out of 19
+
+Total Test time (real) =  33.90 sec
+
+The following tests FAILED:
+	  1 - status (Failed)
+	  2 - task_state (Failed)
+	  3 - bounded_queue (Failed)
+	  4 - thread_pool (Failed)
+	  5 - UT-006 (Failed)
+	  6 - UT-007 (Failed)
+	  7 - UT-008 (Failed)
+	  8 - UT-009 (Failed)
+	  9 - UT-010 (Failed)
+	 10 - runtime_basic (Failed)
+	 11 - runtime_event (Failed)
+	 12 - runtime_lifetime (Failed)
+	 13 - runtime_failure (Failed)
+	 14 - runtime_stress (Failed)
+	 15 - runtime_fast (Failed)
+	 16 - uapi_layout (Failed)
+	 17 - linux_process_mmap (Failed)
+	 18 - runtime_vector_add (Failed)
+	 19 - example_vector_add (Failed)
+Errors while running CTest

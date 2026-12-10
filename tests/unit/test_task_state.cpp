@@ -125,6 +125,17 @@ int main() {
           .ok());
   CHECK(!canceled.transition(TaskState::WaitingDependencies).ok());
 
+  TaskRecord backend_canceled({1, 1, 5});
+  CHECK(backend_canceled.transition(TaskState::WaitingDependencies).ok());
+  CHECK(backend_canceled.transition(TaskState::Ready).ok());
+  CHECK(backend_canceled.transition(TaskState::Submitted).ok());
+  CHECK(backend_canceled
+            .transition(TaskState::Canceled,
+                        {StatusCode::Canceled, "confirmed"}, true)
+            .ok());
+  CHECK(backend_canceled.wait(0).value().state == TaskState::Canceled);
+  CHECK(!backend_canceled.transition(TaskState::Completed).ok());
+
   // Non-zero timeout leaves task state intact, and repeated waits stay
   // consistent.
   TaskRecord timed({1, 1, 4});
