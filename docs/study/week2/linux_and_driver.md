@@ -36,7 +36,9 @@ CPU 虚拟地址、物理地址和设备 DMA/I/O 虚拟地址属于不同地址�
 
 `module_init` 注册加载入口，`module_exit` 注册卸载清理；示例仅使用 `pr_info`，并不注册设备。正式 Driver Spec 选择 `cdev` + character device；`miscdevice` 是另一种可管理杂项设备号的 Linux 辅助机制，不能把学习计划中的建议当作正式架构变更。`file_operations` 描述 open/read/poll/ioctl/release 等操作，`miscdevice` 与之处于不同层次。
 
-本机 VMware 客体的当前内核有匹配 headers，Hello 模块已实际编译并用 `modinfo` 检查 vermagic。编译只检查构建与符号链接，不证明能加载、卸载、安全处理并发或通过驱动测试。当前账号无免密 sudo，实际模块加载、卸载及 dmesg 均未执行。在专用、可回滚的 VM 中手工验证：
+本机 VMware 客体的当前内核有匹配 headers，Hello 模块已实际编译并用 `modinfo` 检查 vermagic。2026-12-11 使用 sudo 成功加载和卸载一次：加载后 `/sys/module/hello_miniaccel` 存在，卸载后不存在，`dmesg` 增量中分别出现 init 和 exit 消息，详见 [模块运行记录](evidence/hello-vm.log)。这只验证 Hello 模块的基本生命周期，不能证明驱动的并发安全或 KT-001 已通过；当前无法确认 VM 快照状态。
+
+内核同时记录了外部模块 taint 警告和签名验证通知，`/proc/sys/kernel/tainted` 从 0 变为 12288（外部和未签名两位），卸载后仍保留。测试窗口没有其他 warning/error，也没有发现 BUG/Oops/WARNING/KASAN 标记。可在专用、可回滚的 VM 中复现：
 
 ```sh
 make -C /lib/modules/"$(uname -r)"/build M="$PWD/examples/week2/hello_module" modules

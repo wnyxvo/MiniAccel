@@ -1,0 +1,23 @@
+utc_time=2026-12-11T12:51:31Z
+kernel=7.0.0-44-generic
+virtualization=vmware
+module_sha256=c8dd4549d73352153717dd3413dff2a4ced05aa6e4021eaf372fc1a5b0851261
+initial_module_state=absent
+taint_before=0
+insmod=0
+module_state_after_insmod=present
+lsmod: hello_miniaccel        12288  0
+rmmod=0
+module_state_after_rmmod=absent
+taint_after=12288
+dmesg_load_related:
+<4>[522936.456372] hello_miniaccel: loading out-of-tree module taints kernel.
+<5>[522936.459534] hello_miniaccel: module verification failed: signature and/or required key missing - tainting kernel
+<6>[522936.540359] miniaccel week2: hello module loaded
+dmesg_unload_related:
+<6>[522936.679968] miniaccel week2: hello module unloaded
+new_warning_or_error_lines=1
+expected_module_taint_warning_lines=1
+other_warning_or_error_lines=0
+new_bug_oops_warning_kasan_markers=0
+hello_module_verification=PASS

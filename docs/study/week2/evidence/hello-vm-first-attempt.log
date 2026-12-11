@@ -1,0 +1,7 @@
+utc_time=2026-12-11T12:50:59Z
+kernel=7.0.0-44-generic
+virtualization=vmware
+module_sha256=c8dd4549d73352153717dd3413dff2a4ced05aa6e4021eaf372fc1a5b0851261
+initial_module_state=absent
+taint_before=0
+dmesg: mutually exclusive arguments: --color --raw

@@ -2,7 +2,7 @@
 
 ## 范围和结论
 
-学习计划的 P0 CPU Runtime 流程已实现并通过以下测试；P1 的 Event、Buffer、并发、生命周期与 Linux 实验也有针对性证据。**内核模块只编译，未加载/卸载**：VM 当前账号需要 sudo 密码；不能把它记为 VM 运行通过。学习计划中的“M1”是 CPU MVP 的名称，正式 Spec 的 G1（Driver）和 G3（双 Backend）仍未通过。
+学习计划的 P0 CPU Runtime 流程已实现并通过以下测试；P1 的 Event、Buffer、并发、生命周期与 Linux 实验也有针对性证据。2026-12-11 已在 VMware 客体完成 Hello 内核模块的一次加载、日志检查和卸载；当前无法从客体内确认 VM 快照状态。学习计划中的“M1”是 CPU MVP 的名称，正式 Spec 的 G1（Driver）和 G3（双 Backend）仍未通过。
 
 测试所用源码为基线 `f461ad8850cac5af5976980238796dba58478d13` 加本次 Week 2 工作树变更；日志运行时工作树尚未提交，因此基线 SHA 不是被测变更的最终提交 SHA。提交后可用 `git show --stat HEAD` 确认最终版本。正式规范：索引/测试 v1.0.1，Architecture/Runtime/Driver/Scheduler v1.0。
 
@@ -18,10 +18,15 @@
 | `cmake --build build/week2-tsan -j 4`；`setarch $(uname -m) -R ctest --test-dir build/week2-tsan --output-on-failure` | 退出码均 0；19/19 通过 | [TSan](evidence/tsan.log) |
 | `clang-format --dry-run --Werror` 检查本次修改的 C++/UAPI 文件 | 退出码 0，采用仓库 `.clang-format` 的 Google C++17 格式；规范约定的公开 API 名称保持原签名 | 可按下述文件清单重现 |
 | `make -C /lib/modules/$(uname -r)/build M=/tmp/miniaccel-week2/hello modules` | 退出码 0，生成 `.ko`；缺少 `vmlinux`，BTF 跳过，编译器命令名/pahole 有 warning | [模块构建](evidence/kernel-build.log) |
+| `insmod hello_miniaccel.ko`、`lsmod`、`dmesg --raw`、`rmmod hello_miniaccel`（sudo） | VMware 客体内加载和卸载均返回 0；加载后可见、卸载后消失；日志包含 init/exit 消息。增量中有一次外部模块 taint 警告及一条签名验证通知，无其他警告/错误，未见 BUG/Oops/WARNING/KASAN 标记 | [模块运行记录](evidence/hello-vm.log) |
 | `gcc -std=c11 -Wall -Wextra -Werror -Iuapi ...` | C11 头文件和 `ma_task_submit.task_sequence` 偏移断言编译、运行，退出码 0；CTest 另覆盖 C++ 布局 | [C11 检查](evidence/uapi-c.log) |
 | `linux_process_mmap` 与沙箱外 `strace -f` | fork/execve/waitpid、普通文件 shared/private mmap 检查通过，strace 退出码 0 | 可执行实验位于 `examples/week2/` |
 
 默认受限沙箱 ASan 运行中 LSan 报 `LeakSanitizer does not work under ptrace`，19 项均失败；默认地址布局 TSan 多项报 `unexpected memory mapping`，退出码 8。这两次失败分别记录于 [默认 ASan](evidence/asan-sandbox-failed.log) 和 [默认 TSan](evidence/tsan-default-failed.log)。后来分别在沙箱外和关闭 ASLR 条件下完整重跑，结果见上表。默认沙箱的 `strace` 同样被禁止；沙箱外重跑通过。
+
+Hello 模块运行使用提交 `0039eae4c65a92e53bb4838bf042cf96fb87520f` 中的源码，模块 SHA-256 为 `c8dd4549d73352153717dd3413dff2a4ced05aa6e4021eaf372fc1a5b0851261`。首次尝试的 `dmesg --raw --color=never` 因选项互斥退出，**尚未执行 insmod**，见 [首次尝试](evidence/hello-vm-first-attempt.log)；修正为 `dmesg --raw` 后完整重试成功。日志按加载前、加载后、卸载后三次快照计算增量，公开记录仅保留模块相关消息和告警计数，完整快照未纳入仓库。
+
+本次验证前 `/proc/sys/kernel/tainted` 为 0，之后为 12288，即第 12 位（外部模块）和第 13 位（未签名模块）被设置；卸载模块不会清除这些标记，通常需重启才会重置。该警告是这次操作的实际内核状态变化，不等于已验证驱动的并发安全。
 
 `runtime_lifetime` 包含 Context 包装对象先析构、映射仍存活、解除映射后成功关闭的断言。Release 构建不提供控制 Worker 的测试钩子，因此这项测试及故障注入测试只在 Debug 和上述 Sanitizer 配置中运行。
 
@@ -62,4 +67,4 @@ int main(void) { return 0; }
 - 公开 Runtime 在 `include/miniaccel/runtime.hpp`，调度/完成/关闭在 `src/runtime/`；扩展了 Backend map/unmap 内部接口和任务时间记录，新增 CPU 示例、UAPI 草案、Linux 实验及集成测试。
 - 仍需评审和覆盖更多 close/submit/map 竞态、异常及 Backend 故障；本次有限测试和 Sanitizer 通过不能证明不存在 UAF、死锁、重复释放或其他竞态。Buffer 内容并发访问仍由应用建立同步。
 - UAPI 是按现行 Spec 写出的草案，仅验证本机 x86_64 布局；32 位兼容、内核参数验证、Client 隔离、mmap/VMA 保活和驱动安全尚未验证。没有引入真实 DMA、DRM、硬件或 Firmware。
-- 内核 Hello 模块的加载、卸载和 dmesg 需要具备权限的专用 VM；下一阶段实现并验证 G1/G2，之后完成双 Backend RT-01～13 和 G3。高级内存池、公平调度与性能测试按正式阶段后续处理。
+- Hello 模块已在 VMware 客体验证一次加载与卸载，但尚不能确认该 VM 是正式规范要求的独立快照；这不构成 KT-001 或 G1 通过。下一阶段仍需在满足要求的专用 VM 快照中实现并验证 G1/G2，之后完成双 Backend RT-01～13 和 G3。高级内存池、公平调度与性能测试按正式阶段后续处理。
