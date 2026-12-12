@@ -1,25 +1,31 @@
-# Week 2：Linux 系统编程与 CPU Runtime
+# Week 2 零基础实验课 · 让程序在后台完成一次加法
 
-本目录按 Week 2 七天学习计划整理概念、代码路径、实验与验收证据。学习计划中的“Week 2 M1”指纯用户态 CPU MVP；仓库正式规范的 **M1/G1 是内核驱动**，统一 Runtime 位于 M3/G3。这里交付 M3 的 CPU 子集，不能据此称 G1/G3 通过。正式约束始终以 [Spec 索引](../../specs/README.md) 为准。
+先猜一个结果。程序把两个数组交给后台相加，最后打印 `task sequence=3`。为什么只做了一次加法，编号却是 3？如果拿到编号就去读答案，能保证读对吗？
 
-| 学习日 | 问题 | 阅读与可运行材料 |
+这周只用一个例子回答这两个问题。你会先在终端里运行现成程序，再写一个小程序，最后读懂 [完整示例](../../../examples/week2/runtime_vector_add.cpp) 和它的测试。没有学过 Linux 或 C++，请从第一节开始。第一次阅读可以跳过标有“深入”的段落。
+
+## 第一节课之前，先认清三个东西
+
+- **Linux** 是操作系统。它管理内存、文件和处理器。负责这些核心工作的部分叫内核。
+- **终端** 是输入命令和看输出的窗口。在 Ubuntu 桌面可以按 Ctrl+Alt+T 打开。窗口里解释命令的程序叫 Shell。看到 `$` 或 `%` 这样的提示符，表示可以输入下一条命令。
+- **C++** 是编写程序的语言。文中标为 `sh` 的代码框可以在终端逐行运行。标为 `cpp` 的代码要写入文件，再交给编译器。带“节选”的代码只用来对照阅读。
+
+## 七天怎么学
+
+| 天 | 今天动手做什么 | 合上笔记后试着解释 |
 |---|---|---|
-| 1 | Device、Context、Backend 如何分工，进程如何创建？ | [对象与生命周期](runtime_and_lifecycle.md)、[Linux 实验](linux_and_driver.md) |
-| 2 | Stream 顺序能否仅靠 FIFO 保证？fd 是什么？ | [调度与同步](scheduling_and_testing.md)、[Linux 实验](linux_and_driver.md) |
-| 3 | Event 如何绑定一次记录，跨 Stream 如何建依赖？ | [调度与同步](scheduling_and_testing.md) |
-| 4 | Buffer 映射、异步引用、mmap 和 DMA 的区别？ | [对象与生命周期](runtime_and_lifecycle.md)、[Linux 实验](linux_and_driver.md) |
-| 5 | 如何从公开 API 走到 CPU Worker 再回到完成通知？ | [对象与生命周期](runtime_and_lifecycle.md)、`examples/week2/runtime_vector_add.cpp` |
-| 6 | Kbuild、模块生命周期、UAPI 和用户指针边界？ | [Linux 与驱动预研](linux_and_driver.md)、`uapi/miniaccel_uapi.h` |
-| 7 | 如何确定性验证顺序、失败、并发和清理？ | [调度与测试](scheduling_and_testing.md)、[验收记录](acceptance.md) |
+| 1 | [打开项目、构建、运行](getting_started.md)，[写第一个 C++ 程序](cpp_basics.md) | 为什么修改源文件后需要重新编译？ |
+| 2 | [建立执行环境，提交第一项任务](runtime_and_lifecycle.md) | 为什么提交成功仍要等待？ |
+| 3 | [用两条 Stream 建立先后关系](scheduling_and_testing.md) | 同一个 Event 记录两次，旧等待会等哪次？ |
+| 4 | [用管道传整数，给文件做映射](linux_and_driver.md) | 父进程的 7 和子进程的 99 为什么能同时存在？ |
+| 5 | [逐行跟踪 VectorAdd 和内存释放](vector_add.md) | 1024 个数占多少字节？第 3 项任务结束后还缺什么？ |
+| 6 | [读懂内核模块日志和驱动接口](kernel_module.md) | 加载成功为什么还会出现警告？ |
+| 7 | [读测试、定位失败、做自测](practice.md)，再读[实测报告](acceptance.md) | 哪些结论有测试支持？哪些仍待验证？ |
 
-快速重现：
+每天先运行一遍，再带着输出读源码。卡在某个符号上时，回到 [C++ 基础](cpp_basics.md) 查找它。遇到报错，先记录执行的命令、当前目录和第一条错误。
 
-```sh
-cmake -S . -B build/week2-debug -DCMAKE_BUILD_TYPE=Debug
-cmake --build build/week2-debug -j
-ctest --test-dir build/week2-debug --output-on-failure
-./build/week2-debug/runtime_vector_add
-./build/week2-debug/linux_process_mmap
-```
+## 学习范围
 
-CPU Demo 中的 staging Buffer 和 `COPY` 是**软件内存拷贝**；没有真实 DMA、设备内存或加速器硬件。`uapi/` 是契约草案和布局检查，并不意味着驱动已存在。系统调用与内核环境的运行条件、Sanitizer 限制和未完成的正式门禁见验收记录。
+这里的 Runtime 是应用调用的一组 C++ 函数和对象，负责安排工作、等待结果、管理内存。实际计算由本机 CPU 完成。前五天不需要管理员权限，也不需要加载内核模块。第六天可以只读已经保存的日志。
+
+学习计划把这一步叫 Week 2 M1。[仓库正式阶段表](../../specs/README.md) 中，CPU Runtime 属于 M3 的一部分，Hello 模块是 M1 的环境练习。完整字符驱动和双后端仍有独立的验收要求。

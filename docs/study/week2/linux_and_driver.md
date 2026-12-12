@@ -1,52 +1,91 @@
-# Linux 进程、文件描述符、mmap 与驱动预研
+# 第 4 天 · 看懂一个 Linux 程序中的两次实验
 
-## 进程与地址空间
-
-`fork()` 创建子进程。父子进程有独立的虚拟地址空间：初始内容相同，通常由内核按需写时复制物理页，子进程写自己的变量不会改父进程的同一变量。文件描述符表被复制，但相应 fd 可指向同一个 open file description，因而文件偏移和状态标志可能共享。`execve()` 用新程序映像替换**当前进程**，成功后不会返回；未设置 `FD_CLOEXEC` 的 fd 可继承。`waitpid()` 回收子进程状态，用 `WIFEXITED` / `WEXITSTATUS` 判断结果。
-
-`examples/week2/linux_process_mmap.cpp` 建管道、fork，子进程修改局部变量并通过管道发给父进程，然后 `execve` 自身并退出；父进程读到子值且自身仍为原值，再 `waitpid`。可运行：
+打开 [linux_process_mmap.cpp](../../../examples/week2/linux_process_mmap.cpp)。今天只需要运行这一个程序。它先创建子进程，再对一个临时文件做两种映射。每一步都用 `Require` 检查条件，失败就提前退出。
 
 ```sh
-./build/week2-debug/linux_process_mmap
-strace -f -e trace=process,openat,close,read,write,mmap,munmap,msync \
-  ./build/week2-debug/linux_process_mmap
+./build/week2-learn/linux_process_mmap
+echo $?
 ```
 
-在当前受限沙箱，`strace` 的 `ptrace` 被拒绝；沙箱外同一命令实际成功。不要在多线程进程 fork 后、exec 前任意调用可能依赖旧锁状态的库函数。
+预期看到 `fork/execve/waitpid and file mmap experiment passed` 和 0。程序只打印总结果。下面的数字来自源码里的赋值和判断，可以在编辑器内搜索对应变量。
 
-## fd 与设备调用
+## 1. 操作系统为什么给文件发一个整数
 
-`open` 返回进程 fd 表索引；`read` / `write` 在文件或设备支持时传输字节；`close` 释放本 fd。`dup` 创建指向同一 open file description 的另一个 fd，最后一个引用关闭时才释放其资源。独立 `open` 通常产生独立 open file description，因此规范中的 Driver 用每次独立 open 对应一个 Client，`dup` 共享 Client。fd 是受内核管理的进程局部引用，不是可信的内核地址，也不能拿作其他 Context 的 Buffer Handle。
+程序平时在用户态运行。打开文件、创建进程等工作需要内核参与。程序向内核请求服务的入口叫系统调用。C++ 常通过库函数发出请求，所以源码里的函数名和内核日志中显示的名字可能略有不同。
 
-Driver Backend 的边界预计是 `open -> ioctl(query/create/submit) -> poll/read completion -> close`；对 Driver Buffer 使用 `mmap/munmap`。提交 ioctl 成功仅表示接受入队，不能等同任务已执行完成。
+打开一个文件时，`open` 成功会返回非负整数，叫文件描述符，简称 fd。它是当前进程表中的一个编号。通常 0、1、2 分别指向标准输入、标准输出和标准错误。昨天用的 `std::cout` 和 `std::cerr` 通常分别写到 1 和 2。
 
-## mmap 与地址
+| 操作 | 如何理解 | 返回值里容易忽略的地方 |
+|---|---|---|
+| `open` | 请内核打开某个路径 | 0 也可能是成功的 fd，失败通常为 -1 |
+| `write` | 从程序内存取出若干字节，送到 fd | 返回实际写入的字节数，可能比请求的少 |
+| `read` | 从 fd 取字节放进指定内存 | 对普通文件请求非零长度时，返回 0 通常表示已读到末尾 |
+| `close` | 释放当前进程的这个编号 | 以后同一个数字可能被分配给别的文件 |
 
-`mmap` 建立虚拟地址到文件或设备内存对象的映射，`munmap` 移除该映射；`memcpy` 则从已有地址范围复制字节。`MAP_SHARED` 的修改可见于同一底层对象，`msync(MS_SYNC)` 可要求同步文件映射；`MAP_PRIVATE` 的写入是私有写时复制，不回写文件。示例创建临时普通文件，验证 shared 写入被 `pread` 看到，private 写入不改变文件。Demo 的 CPU Buffer `map()` 是 Backend 管理的主机指针，不是 Driver 的 mmap 验证。
+两个进程里的 fd 3 可以指向不同文件。反过来，`dup` 复制的两个 fd 可以指向同一份内核打开记录，共享当前文件位置。MiniAccel 驱动设计利用这个区别，把每次独立打开设备建立的资源组叫 Client。这个设计可以在[驱动规范](../../specs/DRIVER_SPEC.md)中找到。
 
-CPU 虚拟地址、物理地址和设备 DMA/I/O 虚拟地址属于不同地址空间；虚拟地址不能直接当成真实 DMA 地址。当前工程没有真实 DMA、IOMMU 映射或硬件缓存一致性实现。
+## 2. 实验一，父进程为什么仍然看到 7
 
-## ioctl 与 v1 UAPI
+先找 `int fds[2]`。这是两个整数的位置。`pipe(fds)` 创建一个单向管道，内核把读端编号写入 `fds[0]`，把写端编号写入 `fds[1]`。接着把 `private_value` 设成 7，再调用 `fork()`。
 
-`_IO` / `_IOR` / `_IOW` / `_IOWR` 将类型、序号、方向和结构大小编码进 ioctl 命令；从内核视角 `_IOW` 表示用户写入、`_IOR` 表示用户读取。编码本身**不会**替驱动完成数据复制或校验；驱动必须使用 `copy_from_user` / `copy_to_user` 等接口，处理复制失败、大小、范围、溢出、归属、状态和所有 reserved 字段。
+```text
+                       fork()
+                         │
+           ┌─────────────┴─────────────┐
+        父进程                       子进程
+    child 是子进程编号              child 等于 0
+    关闭自己的写端                  关闭自己的读端
+    read 等待数据        ← 管道 ←    修改为 99，写出这个整数
+    child_value 收到 99             关闭写端，执行 execve
+    waitpid 等子进程退出             新程序返回 0
+    private_value 仍是 7
+```
 
-草案 [miniaccel_uapi.h](../../../uapi/miniaccel_uapi.h) 按正式 Driver Spec 给出固定宽度字段和以下接口：DEVICE_QUERY、CREATE/DESTROY_CONTEXT、ALLOC/FREE_BUFFER、SUBMIT/WAIT/QUERY/REAP_TASK；Completion Record 用于后续 read/poll。它没有 STL 类型、用户虚拟指针或物理地址。`_Static_assert` / `static_assert` 检查结构大小，`test_uapi.cpp` 检查重要偏移和 ioctl 编码，另外实测了 C11 编译。当前测试为 x86_64，不代表已完成 32 位兼容验证，也不代表 Driver 已执行参数检查。
+`fork` 成功后两边都从调用的下一行继续。父进程得到子进程编号，子进程得到 0，失败时原进程得到 -1。父子拥有独立的虚拟地址空间，可以把它理解为各自用于查找内存的地址表。内核通常先让两边共享物理页，发生写入时再为写入方复制需要的页。这叫写时复制。于是子进程的 99 不会自动出现在父进程的变量中。
 
-## Kernel Module 与 Kbuild
+看子进程的 `write(fds[1], &private_value, sizeof(private_value))`。三个参数分别是往哪写、从哪个地址取、取多少字节。传过去的是整数的字节。父进程把收到的字节放在另一个变量 `child_value` 中。因此父进程可以同时检查 `private_value == 7` 和 `child_value == 99`。
 
-`module_init` 注册加载入口，`module_exit` 注册卸载清理；示例仅使用 `pr_info`，并不注册设备。正式 Driver Spec 选择 `cdev` + character device；`miscdevice` 是另一种可管理杂项设备号的 Linux 辅助机制，不能把学习计划中的建议当作正式架构变更。`file_operations` 描述 open/read/poll/ioctl/release 等操作，`miscdevice` 与之处于不同层次。
+为什么先关掉不用的一端？管道中的数据读完后，只有所有写端都关闭，读取者才会看到文件结束。如果父进程自己还留着一个写端，就可能在本该结束时继续等待。示例只传一个小整数，直接检查长度。通用程序还要考虑分多次读写和调用被信号打断。
 
-本机 VMware 客体的当前内核有匹配 headers，Hello 模块已实际编译并用 `modinfo` 检查 vermagic。2026-12-11 使用 sudo 成功加载和卸载一次：加载后 `/sys/module/hello_miniaccel` 存在，卸载后不存在，`dmesg` 增量中分别出现 init 和 exit 消息，详见 [模块运行记录](evidence/hello-vm.log)。这只验证 Hello 模块的基本生命周期，不能证明驱动的并发安全或 KT-001 已通过；当前无法确认 VM 快照状态。
+## 3. 子进程为什么又执行了自己
 
-内核同时记录了外部模块 taint 警告和签名验证通知，`/proc/sys/kernel/tainted` 从 0 变为 12288（外部和未签名两位），卸载后仍保留。测试窗口没有其他 warning/error，也没有发现 BUG/Oops/WARNING/KASAN 标记。可在专用、可回滚的 VM 中复现：
+`execve` 用另一个程序映像替换当前进程正在执行的代码。这里 `/proc/self/exe` 指向当前可执行文件，子进程再次启动它，并带上参数 `--exec-child`。看 main 的第一行，`argc` 表示参数数量，`argv[0]` 是程序名，`argv[1]` 是第一个额外参数。新程序认出这个参数后直接返回 0，因此不会再次 fork。
+
+成功的 `execve` 不会回到原来的下一行。若看见代码走到 `_exit(127)`，说明替换失败。父进程用 `waitpid` 取回退出信息并回收子进程，再用 `WIFEXITED` 判断是否正常退出、`WEXITSTATUS` 取退出码。
+
+**可以试一下**　执行 `./build/week2-learn/linux_process_mmap --exec-child`，再执行 `echo $?`。应当没有原来的成功提示，退出码仍为 0。你刚才直接走了子进程第二次进入 main 的分支。
+
+## 4. 实验二，同一文件为什么能读到两种内容
+
+先弄清“映射”。通常我们用 `read` 把文件中的字节读进一个数组。`mmap` 则让进程中的一段虚拟地址与文件内容建立关联，以后用 `shared[0]` 就能访问映射的第一个字节。建立映射并不要求立即复制整个文件。
+
+1. `mkstemp` 创建临时文件并返回已经打开的 fd。`unlink` 随即移除文件名。此时程序还持有 fd，所以仍能访问文件。
+2. 内核按固定大小的“页”管理映射。`sysconf(_SC_PAGESIZE)` 查询本机一页有多少字节，`ftruncate` 把空文件扩展到一页。只建立映射却访问文件末尾以外的整页，可能触发 `SIGBUS`，程序会异常终止。
+3. 同一 fd 分别建立共享和私有映射。对照下面的源码节选，竖线 `|` 把读权限和写权限组合在一起。
+
+```cpp
+mmap(nullptr, page_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)
+```
+
+六个参数依次指定由内核选择地址、映射长度、访问权限、共享方式、文件编号、起始字节偏移。这里从文件开头映射。失败要检查 `MAP_FAILED`。成功后代码把通用地址转成 `char*`，便于一次观察一个字节。
+
+| 操作 | 程序接下来检查什么 | 原因 |
+|---|---|---|
+| 共享映射写入字符 S，执行 `msync` | `pread` 从文件偏移 0 读出 S | 共享修改作用于文件，`MS_SYNC` 请求同步写回 |
+| 私有映射写入字符 P | `pread` 再次读文件仍为 S | 私有写入触发写时复制，P 留在私有页面 |
+| 两次 `munmap`，最后 `close` | 三次调用都要成功 | 映射和文件描述符各自有生命周期 |
+
+`pread` 的最后一个参数直接指定文件偏移，不会推进普通读取所用的当前位置。关闭 fd 通常也不会自动撤销已有映射。解除映射以后，原来的地址就不能再用于访问那块内存。
+
+## 5. 可选实验，观察实际系统调用
 
 ```sh
-make -C /lib/modules/"$(uname -r)"/build M="$PWD/examples/week2/hello_module" modules
-sudo insmod examples/week2/hello_module/hello_miniaccel.ko
-sudo dmesg | tail -n 30
-sudo rmmod hello_miniaccel
-sudo dmesg | tail -n 30
-make -C /lib/modules/"$(uname -r)"/build M="$PWD/examples/week2/hello_module" clean
+strace -f -e trace=process,pipe,pipe2,read,write,close,openat,unlink,ftruncate,mmap,msync,pread64,munmap -o build/week2-learn/linux.trace ./build/week2-learn/linux_process_mmap
+grep -E 'exec-child|wait4|MAP_SHARED|msync|miniaccel-week2' build/week2-learn/linux.trace
 ```
 
-后续正式 G1 还需要实际 Character Driver 的 open/query/close 和 KT-001/KT-010；Hello 模块并不能替代这些测试。
+`strace` 记录系统调用，`-f` 跟踪子进程，`-o` 将记录保存到文件。`grep` 只显示包含指定词的行。启动程序时加载库也会产生很多 mmap，先找临时文件名，再跟踪它返回的 fd。可能看到 `clone` 和 `wait4`，它们是这台 Linux 上相关库函数可能使用的底层调用。进程号和地址每次都可能变化。
+
+若系统没有安装 strace，可在 Ubuntu 用 `sudo apt install strace` 安装。若提示 `ptrace ... Operation not permitted`，说明环境限制跟踪。先看不带 strace 的实验能否成功，分别记录两个结果。
+
+[下一课 · 回到 CPU Buffer 和 VectorAdd](vector_add.md)

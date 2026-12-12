@@ -1,30 +1,88 @@
-# Stream、Event、并发与测试方法
+# 第 3 天 · 明明先提交，为什么可能后完成？
 
-## FIFO 为什么不够
+运行 `./build/week2-learn/runtime_vector_add` 时，操作系统为程序创建一个进程。进程有自己的地址空间和打开的文件。进程里可以有多条执行路径，每条叫一个线程。线程共享这份进程内存，因此主线程创建的数据可以让工作线程处理。两个线程同时写同一位置又没有同步，程序的结果就不可靠。
 
-FIFO 只约束**出队**次序；多个 Worker 的执行时间不同，后出队的任务仍可能先完成。因此 Stream 不等于线程，也不是“把任务放进同一个 FIFO”即可：调度器只在 Stream 队首的前驱成功终态后派发下一项。不同 Stream 默认没有先后关系，允许多个 Worker 并发。
+## 1. 先在纸上模拟两个工人
 
-实现用 Device 级调度线程在可执行 Stream 之间轮询；CPU Backend 的 Worker 才运行 NOP、DELAY、FILL、COPY、VECTOR_ADD。另一个线程消费 Completion。调度器发现 Backend 暂时 `QueueFull` 时保留原 Task 和 Token，等待通知或有限时间后重试；Context pending 满则在 API 同步拒绝，不创建 Task。轮询机会不等于跨 Context 的严格公平或延迟保证。
+队列是按规则保存待办工作的容器。FIFO 表示先进先出。假设按 A、B 的顺序把两项工作放进队列，A 要等很久，B 很快就结束。下面是一种可能的执行过程，时间长短只用于说明。
 
-TaskRecord 按单调时钟保存接受、就绪、Backend 提交、Backend 完成与 Runtime 终态时间；marker 没有 Backend 时间。Debug 测试读取这些时间，断言依赖前驱的终态不晚于后继的 Backend 提交。这里不输出性能数字，也不将 CPU 时间解释成硬件加速器性能。
+| 时刻 | 工作线程 1 | 工作线程 2 |
+|---|---|---|
+| 第一步 | 取走 A，开始处理 | 空闲 |
+| 第二步 | A 还在执行 | 取走 B |
+| 第三步 | A 还在执行 | B 完成 |
+| 第四步 | A 完成 | 空闲 |
 
-## Event 是代际快照
+出队顺序是 A、B，完成顺序却是 B、A。如果 A 往数组写数据，B 读取这些数据，这个安排就有问题。
 
-`event.record(a)` 在 A 尾部接入不调用 Backend 的 marker；`b.waitEvent(event)` 捕获**调用时**的 marker 并在 B 插入 barrier。B 的后继依赖 barrier，而 barrier 同时依赖 B 原尾节点和捕获的 A marker。之后再次 record 创建新 marker，不改变旧 barrier 绑定的版本。未 record 的 Event 不可等待；跨 Context 的 Event 不可使用。Marker/barrier 也占 pending 和 sequence，因此不能绕过背压。
+MiniAccel 提供 Stream 来表达顺序。把 A、B 放在同一条 Stream 中，调度器只看队首。A 成功结束后 B 才能交给后台。A 失败时，B 得到 `DependencyFailed`，不会访问那份不完整的数据。一个 Stream 可以先后由不同线程处理，创建十条 Stream 也不意味着创建十个工作线程。
 
-依赖边只指向同 Context 已接受、sequence 更小的节点。新节点插入前检查这一拓扑顺序；边只能由新到旧，故不可能形成有向环。前驱 Failed/Canceled 时，后继以 `DependencyFailed` 终结，不能提交 Backend。CPU 任务可能非常快，完成分发和提交到 Backend ID 发布之间使用单独的路由互斥锁；Backend 调用期间不持有设备注册表锁，完成在 ID 发布后消费，避免早到完成丢失。
+## 2. 给另一条 Stream 指明等到哪里
 
-## 锁与等待
+假设 A 先准备输入，之后还有一件很慢的独立工作。B 只想等输入准备完。让主线程等待 A 全部做完会多等那件慢工作。可以在 A 中间放一个标记，然后让 B 等这个标记。
 
-Device 状态锁线性化准入、任务/依赖图和关闭状态。禁止持锁等待任务或调用 Backend；`map`/`unmap`/分配通过在途操作计数阻止 close 提前释放。状态机自己的锁保护查询与唯一终态。涉及多个 Stream 或可写 Buffer 的应用必须有清晰的依赖关系；固定 `sleep()` 并不能建立 happens-before。
+```text
+A    写好输入 ──→ 标记 E₁ ──→ 另一项慢工作
+                     │
+                     ↓
+B    做自己的准备 ─→ 屏障 ──→ 读输入
+```
 
-## 有意义的测试
+箭头表示右边或下面的工作必须等前面成功。B 的准备工作可以先做。屏障需要同时满足两个条件，即 B 自己的准备完成，A 的标记也成功。慢工作和 B 的读操作之间没有箭头。若慢工作也会改写输入，就还需要额外的同步。
 
-- `runtime_event` 提交 100 次同流写入，检查最后结果。Debug 测试钩子暂挂 Worker，并单独挂起 Delay：旧 generation 的 wait 和后继完成时，新 generation 仍被挂起；这不是依赖固定 sleep 碰巧通过。
-- `runtime_lifetime` 让已提交任务停在可控位置，验证 Runtime 满额拒绝后 sequence 连续、两个 Stream 触发 Backend `QueueFull` 后以原 Token 重试、任务持有 Buffer、close 等待已派发任务并取消未派发任务，以及映射导致 `Busy` 后 unmap/重试。
-- `runtime_failure` 在 Debug Backend 注入一次执行异常，检查原任务 Failed、Event/后继传播 `DependencyFailed`，以及后继并未修改 Buffer。钩子不进入 Release。
-- `runtime_stress` 覆盖 1/2/4/8 个生产者 × 1/2/4/8 个 Stream，每生产者提交 32 个 NOP，断言任务完成、Token 不重复且无序号缺口。
-- `runtime_fast` 验证 10,000 个快速 NOP 都有可等待的唯一 Token 和终态；这针对完成早于映射可见的竞态。
-- `runtime_basic` 检查能力、跨 Context 对象、越界、别名拒绝和软件向量结果；`runtime_vector_add` 覆盖完整公开 API 调用链。
+在 [OrderAndEvents 测试](../../../tests/integration/test_runtime.cpp) 中找下面三行。这里 a、b、event 都是智能指针，`*a` 和 `*event` 取出它们指向的对象。`CHECK` 是测试用的断言，条件为假就报告文件和行号并中止。`Get` 检查 Result 并取出值。
 
-这些是指定场景的证据，不能代替正式 RT-01～13 的全部双 Backend 场景或 ST-001～12 的完整门禁。ASan 检查越界/UAF，UBSan 检查未定义行为，LSan 检查泄漏，TSan 检查数据竞争；四者与测试输入共同决定覆盖范围。运行环境不支持某工具时必须保留失败原因，不可改称通过。
+```cpp
+CHECK(event->record(*a).ok());
+CHECK(b->waitEvent(*event).ok());
+auto successor = Get(b->submit(Fill(buffer, 0x42)));
+```
+
+第一行把标记放在 A 当前的尾部。第二行把依赖放在 B 当前的尾部，主线程可以继续提交第三行。第三行要把每个字节写成十六进制的 42，即十进制 66。先前 A 写的是 `0x21`，即 33。这里用不同的值便于确认谁最后写入。
+
+| 调用 | 谁需要等待 | 等到哪里 |
+|---|---|---|
+| `task->wait(t)` | 调用它的线程 | 这一个任务到达最终状态 |
+| `event->wait(t)` | 调用它的线程 | 调用时最新一次记录的标记 |
+| `b->waitEvent(*event)` | B 中排在屏障后面的工作 | 捕获的标记及 B 的前序工作 |
+| `a->synchronize(t)` | 调用它的线程 | 调用瞬间 A 的尾任务 |
+| `context->synchronize(t)` | 调用它的线程 | 调用瞬间组内各条流已有的尾任务，共用一份超时预算 |
+
+## 3. 同一个 Event 又记了一次
+
+在纸上写下以下顺序。这里 E₁、E₂ 表示同一 Event 的两次记录，称为两个代际。它们与昨天 TaskToken 里的 Runtime 创建代际用途不同。
+
+1. A 提交写入，随后记录 E₁。
+2. B 调用 `waitEvent`，保存对 E₁ 的引用，再提交写入。
+3. C 提交一条延迟命令，在后面重新记录同一个 Event，得到 E₂。
+4. 现在只允许普通写入继续执行，让延迟命令保持暂停。
+
+**此刻 B 能完成吗？** 能。B 已经保存了 E₁。重新记录只改变下一次查询能看到的最新标记。此时主线程调用 `event->wait(0)` 会观察 E₂，得到超时。若 B 也一直在等 C，说明旧屏障错误地跟随了新记录。
+
+```sh
+ctest --test-dir build/week2-learn -R '^runtime_event$' -V
+```
+
+`-V` 显示详细输出。Debug 测试通过内部开关精确控制哪些工作能继续。它还比较 A 任务的终态时间与 B 任务交给后台的时间。单看最终字节等于 66，无法排除一次碰巧正确的调度。测试开始时连续写 100 次再检查最终值 99，同样只能直接证明最终内容。
+
+## 4. 深入源码，找出谁在推进任务
+
+打开 [runtime.cpp](../../../src/runtime/runtime.cpp)，按下列函数名搜索。第一遍只追一条普通命令。
+
+1. `Stream::submit` 调用 `validateLocked` 检查命令，再由 `admitLocked` 登记任务，保存前驱和 Buffer。每条依赖只允许指向同一 Context 已经存在、序号更小的任务。沿箭头反向追溯，序号只会减小，因此不可能绕回自身。这种关系叫有向无环图，简称 DAG。
+2. `schedulerLoop` 在多条 Stream 间轮流找可以推进的队首。标记和屏障直接在这里处理。普通命令交给 [CpuBackend::submit](../../../src/backends/cpu/cpu_backend.cpp)，由线程池中的工作线程执行。
+3. `completionLoop` 从后台取完成记录，用后台分配的编号找到对应的 Stream 队首。`finishLocked` 写入终态、归还名额、通知等待者。后续任务才有机会继续。
+
+为什么不让工作线程自己停下来等 Event？假如四个线程全在等一件仍排在队列里的工作，就没有空闲线程去完成它了。这里把依赖留给调度器检查，尚未满足条件的工作不占用执行线程。
+
+## 5. 深入并发，读懂锁和队列满
+
+两个线程若同时读到下一个序号为 8，分别把 8 发给两个任务，就出现重复。互斥锁 `mutex` 让同一时刻只有一方能完成这段操作。`lock_guard` 创建时加锁，离开作用域时自动解锁。`unique_lock` 还允许中途解锁和重新加锁。
+
+等待任务可能很久。若等待者一直拿着写入结果所需的锁，完成线程也无法推进。条件变量 `condition_variable` 的 `wait` 会在睡眠时释放关联的锁，醒来再取得它并检查条件。收到通知后仍要看条件是否满足，因为唤醒可能与自己等的任务无关。
+
+再看两种容量限制。设一个 Context 最多保存两项未结束的工作，后台同时最多接受一项。A 已交给后台，B 在另一条流上已登记。后台暂时拒绝 B，调度器保留 B 的原编号，等待通知或最多约 10 毫秒后再试。此时应用新提交 C，Runtime 会直接返回 `QueueFull`，C 没有任务编号。A 结束后可再次提交 C。标记和屏障也占 Runtime 的额度。
+
+还有一个很短的时间窗口。后台可能在提交函数返回后、Runtime 保存后台编号前就完成 NOP。实现用 `routing_mutex` 保护提交到编号发布的过程。完成线程即使已经取到记录，也要等编号可见后才能匹配。这样就不会因为任务太快漏掉结果。
+
+[下一课 · Linux 进程和内存映射](linux_and_driver.md)

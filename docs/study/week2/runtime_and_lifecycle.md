@@ -1,44 +1,115 @@
-# Runtime 对象模型、内存与生命周期
+# 第 2 天 · 把一件事交给后台
 
-## 从 API 到完成的实际路径
+昨天的加法在 `main` 中一步步完成。今天让 `main` 只提出请求，由其他线程执行。先提交一个 NOP。NOP 是“无需计算”的命令，仍要经历登记、排队、派发和完成，适合观察程序的基本流程。
 
-`examples/week2/runtime_vector_add.cpp` 使用 [公开头文件](../../../include/miniaccel/runtime.hpp)。各类的实现位于 [runtime.cpp](../../../src/runtime/runtime.cpp)：
+## 1. 哪些对象必须先创建
+
+想象你要在这一台计算机上同时运行两个互不干扰的计算。它们可以共用 CPU，又各自拥有一组内存和任务。MiniAccel 把这种关系写成了对象。
 
 ```text
-Runtime.initialize -> openDevice(Cpu) -> Device.createContext
- -> Context.createStream / allocateBuffer
- -> Stream.submit(Command)
-    -> 校验能力、Buffer 归属、范围及 pending 配额
-    -> 原子登记 TaskToken / TaskRecord 与 Stream 队列
-    -> Device 调度线程选择一个就绪 Stream
-    -> IBackend.submit -> CpuBackend 有界线程池执行
-    -> pollCompletions -> 完成分发线程 -> Task 唯一终态
- -> Task.wait 或 Stream/Context.synchronize
- -> Context.close -> Runtime.shutdown
+Runtime  管理本次运行的设备
+└── Device  选择 CPU 模拟设备
+    ├── Context A  保存自己的任务编号、内存和容量限制
+    │   ├── Stream 1  按顺序执行这里提交的任务
+    │   ├── Stream 2  可以独立推进
+    │   ├── Buffer  保存数据
+    │   └── Event  记录某条 Stream 走到了哪里
+    └── Context B  有另一组独立的资源
 ```
 
-`Device` 表示逻辑设备及其能力；`Context` 是该 Device 下的资源、任务序号和额度的所有权域。一个 Device 可以建立多个 Context，从而隔离 Buffer、Event 与任务身份。Context 内可创建多个 Stream；跨 Context 的 Buffer/Event 会同步报 `WrongContext`。`Backend` 是执行和资源接口，不是应用的对象所有者；未来 Kernel Backend 应将本层接口映射到 UAPI，而不是将 ioctl 放进 Stream 或暴露给应用。
+这张图表示“从哪里创建、归谁管理”。Context 是程序里的资源分组。它与 Linux 进程不同，同一进程就能创建多个 Context。设备背后真正负责执行命令的代码叫 Backend，当前选择的是 CpuBackend。应用通过公开接口使用它，这组接口也叫 API。
 
-每个 Context 的任务身份为 `{context_id, generation, sequence}`。Context ID 在一个 Runtime 生命周期内单调分配，初始化新生命周期时 generation 变化。所有接受的 Command、Event marker 与 barrier 共享 Context 的 sequence；拒绝的非法请求及 `QueueFull` 不消耗 sequence。Backend 的 `BackendTaskId` 是另一套身份，不能当作公开 Token。
+## 2. 自己提交一项任务
 
-## Task、等待与错误
+将下面的完整程序保存为 `build/week2-learn/first_task.cpp`。这里把每一步的错误检查都展开，目的是看清哪一步返回什么。
 
-Command 是输入参数；Task 是成功接收后的状态及结果；Completion 是 Backend 对一个已派发任务的终态通知。状态变化受 `TaskRecord` 互斥锁保护，终态只能写入一次。`Task::wait(0)` 是即时观察，`UINT32_MAX` 表示无限等待；`Timeout` 只结束这次等待，不取消工作。`query()` 即使任务还未完成也返回当前状态。
+```cpp
+#include <iostream>
 
-Stream 的 `synchronize` 取调用瞬间的尾节点；Context 取各 Stream 当时的尾节点，用同一个超时预算等待，不把后来提交的任务算入本次快照。Stream 保存首个失败：即使尾节点只报告依赖失败，Stream 同步仍可返回最早的根因。正常错误经 `Status`/`Result<T>` 返回，而不靠日志代替。
+#include "miniaccel/runtime.hpp"
 
-## Buffer：句柄、映射和异步引用
+int Fail(const miniaccel::Status& status) {
+  std::cerr << status.message << '\n';
+  return 1;
+}
 
-1. `allocateBuffer(size, alignment)` 检查非零大小、对齐并创建 Context 所属的 Backend Buffer；默认 64 字节对齐。
-2. CPU Buffer 可 `map()` 得到 host 可访问地址，配对 `unmap()`。多次 map 要多次 unmap。调用方负责同步对同一内存的并发访问；跨 Stream 写同一 Buffer 必须显式建立 Event 依赖。
-3. 成功提交时 Task 保持 Buffer 强引用。调用者删除自己的 `shared_ptr` 只释放一个引用，任务终态和 Backend 停止访问之前不能回收内存。仅有 RAII 并不能自动保护异步任务，必须让任务也持有引用。
-4. `Context::close()` 禁止新工作，取消尚未派发的节点，等待已派发工作终态；仍有映射时返回 `Busy` 并保持 Closing。此时允许 `unmap()`，之后可重试 close。已接受的 Task 仍可查询和等待。`Stream::close()` 同理只作用于本 Stream。
-5. CPU 的 `syncToDevice`/`syncFromDevice` 是验证性 no-op，不做 DMA 或缓存维护。Demo 把主机数组写入映射 staging Buffer，再提交 Buffer 间 COPY、VectorAdd 和 COPY；这是 CPU 软件模拟，并非真实设备的 H2D/D2H。
+int main() {
+  miniaccel::Runtime runtime;
+  auto status = runtime.initialize();
+  if (!status.ok()) return Fail(status);
 
-Context 析构会尝试关闭，但返回值无法从析构函数取回；应用需要处理错误时，应显式调用 `close()` 并处理 `Busy`。若仍映射，不能把原始地址当作在所有对象释放后仍有效的资源。
+  auto device = runtime.openDevice(miniaccel::BackendKind::Cpu);
+  if (!device.ok()) return Fail(device.status());
+  auto context = device.value()->createContext();
+  if (!context.ok()) return Fail(context.status());
+  auto stream = context.value()->createStream();
+  if (!stream.ok()) return Fail(stream.status());
 
-## 检查点
+  miniaccel::Command command;
+  auto task = stream.value()->submit(command);
+  if (!task.ok()) return Fail(task.status());
+  std::cout << "accepted " << task.value()->token().sequence << '\n';
 
-- 为什么 Context 关闭不能立即 free？Worker 可能仍访问 Buffer；先禁止提交并排空，才能释放其持有的底层资源。
-- `shared_ptr` 是生命周期工具，不提供内容访问的同步；共享可写 Buffer 还需要 Stream/Event 或应用自己的同步。
-- 为什么 Backend 分层？任务模型、顺序和错误传播无需知道 ioctl；不同 Backend 必须公开真实能力，不支持的操作同步报 `Unsupported`，不可静默切换 CPU。
+  auto result = task.value()->wait(5000);
+  if (!result.ok()) return Fail(result.status());
+  if (!result.value().status.ok()) return Fail(result.value().status);
+  std::cout << "completed\n";
+
+  status = context.value()->close();
+  if (!status.ok()) return Fail(status);
+  status = runtime.shutdown();
+  if (!status.ok()) return Fail(status);
+  return 0;
+}
+```
+
+从项目根目录执行。第一天构建生成的 `libminiaccel.a` 包含这些方法的实现。
+
+```sh
+g++ -std=c++17 -Iinclude build/week2-learn/first_task.cpp build/week2-learn/libminiaccel.a -pthread -o build/week2-learn/first_task
+./build/week2-learn/first_task
+```
+
+`-Iinclude` 让编译器到 `include` 目录寻找头文件。`-pthread` 启用线程支持。若报 `undefined reference`，先检查链接命令有没有把 `libminiaccel.a` 放在源文件之后。预期输出如下。
+
+```text
+accepted 1
+completed
+```
+
+这两行由主线程打印。任务很短，第一行打印时后台可能已经算完。因此打印顺序只能说明程序先检查了提交、再检查了结果，无法量出后台花的时间。
+
+## 3. 为什么要检查三次成功
+
+打开 [status.hpp](../../../include/miniaccel/status.hpp)。`Status` 保存错误码和可读信息。只关心是否成功的操作，如 `close()`，返回它就够了。成功时还要带回一个值的操作用 `Result<T>`，其中 T 是成功时得到的类型。`Result` 内部用 `optional` 表示有没有值，失败时直接取 `value()` 会抛出异常。
+
+把 `Result<std::shared_ptr<Task>>` 从里向外读。Task 是获准执行的任务，`shared_ptr<Task>` 是可以持有它的智能指针，最外层 Result 告诉你这次有没有拿到指针。
+
+| 检查 | 它回答的问题 | 失败实例 |
+|---|---|---|
+| `task.ok()` | Runtime 接受请求了吗 | 参数越界，连任务编号都没有 |
+| `result.ok()` | 这次等待拿到最终结果了吗 | 期限到了，任务可能仍在排队 |
+| `result.value().status.ok()` | 拿到的结果表明工作成功了吗 | 后台执行抛出异常，成功取回了失败结果 |
+
+`Command command;` 使用默认操作 NOP。Command 只描述想做什么。Task 保存这一次执行的身份和状态。Completion 是后台执行完后发给 Runtime 的一条结果记录。重复提交同一份 Command 可以得到两个不同的 Task。
+
+## 4. 改两行，观察拒绝和超时
+
+在 `miniaccel::Command command;` 后、`submit` 前插入下面两行。每次修改后重新运行上面的编译和执行命令。
+
+```cpp
+command.opcode = miniaccel::Opcode::Delay;
+command.delay_ms = 1001;
+```
+
+本项目允许的延迟为 0 到 1000 毫秒。1001 会让提交当场返回 `invalid delay`，程序走到 `Fail` 并退出，连 `accepted` 都不会打印。再把 1001 改成 100，保留 `wait(5000)`，任务应成功。最后把等待改为 `wait(0)`，只检查此刻的状态。若还没完成，就会看到 `task wait timed out`。若线程调度使任务已经完成，立即成功也合法。
+
+1000 毫秒等于 1 秒。`wait(5000)` 最多等约 5 秒，提前完成就提前返回。`UINT32_MAX` 是这种整数能表示的最大值，项目约定它代表无限等待。超时后可以对**同一个 Task** 再次等待。重新提交会多做一次工作。此练习的错误分支会提前离开 main，析构时的清理仍可能等待已派发工作。
+
+## 5. 如何读任务编号
+
+在 [task.hpp](../../../include/miniaccel/task.hpp) 找到 `TaskToken`。其中 `context_id` 区分资源组，`generation` 区分创建代际，`sequence` 是组内的接收顺序。本实现重新初始化同一个 Runtime 时会增加 generation。任务号只在相应范围内有意义。
+
+假设同一 Context 里，A 提交一项工作，B 提交一项工作，A 又提交一项。它们可能依次拿到 1、2、3。A 的第 3 项要等第 1 项成功。它是否要等 B 的第 2 项，取决于有没有显式依赖。仅看编号无法推断跨流完成顺序。
+
+[下一课 · 多个线程和 Event](scheduling_and_testing.md)
