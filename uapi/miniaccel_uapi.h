@@ -4,7 +4,7 @@
 #include <linux/ioctl.h>
 #include <linux/types.h>
 
-/* v1 layout follows docs/specs/DRIVER_SPEC.md; no driver is implied. */
+/* v1 layout follows docs/specs/DRIVER_SPEC.md. Reserved inputs must be zero. */
 #define MA_UAPI_VERSION 1u
 #define MA_IOC_MAGIC 'M'
 #define MA_CAP_NOP (1ULL << 0)
