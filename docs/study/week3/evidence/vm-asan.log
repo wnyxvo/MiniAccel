@@ -1,0 +1,21 @@
+Linux 7.0.0-44-generic x86_64 GNU/Linux
+crw-------    1 0        0         240,   0 Dec 16 14:31 /dev/mini_accel
+240:0
+QUERY abi=1 contexts=64 inflight=16 depth=256 caps=3 CREATE/DESTROY handle=1
+openat(-100, "/dev/mini_accel", 0x80002) = 3
+ioctl(3, 0xc0284d00, <addr>)    = 0
+ioctl(3, 0xc0184d01, <addr>)    = 0
+ioctl(3, 0x40184d02, <addr>)    = 0
+close(3)                                = 0
+QUERY abi=1 contexts=64 inflight=16 depth=256 caps=3 CREATE/DESTROY handle=2
+PASS command, pointer, reserved, limits, invalid and duplicate handle
+PASS fork independent open, dup shared ownership
+PASS competing destroy, 1000 create/destroy, 100 open/close
+PASS copyout rollback, global quota, final close and refill
+PASS unload and registration cleanup
+[   14.361426] miniaccel week2: hello module loaded
+[   14.424783] miniaccel week2: hello module unloaded
+[   14.611513] mini_accel: loaded 240:0
+[   19.944642] mini_accel: unloaded, live_contexts=0
+WEEK3 PASS
+[   20.686735] reboot: Power down

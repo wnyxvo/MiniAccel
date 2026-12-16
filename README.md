@@ -2,7 +2,9 @@
 
 面向 **AI 芯片 Runtime 与 Linux 驱动框架**的 C++17 / Linux Kernel 异构计算原型工程。正式规范见 [docs/specs/README.md](docs/specs/README.md)（v1.0.1）。
 
-当前包含 Week 1 的 M0 基础设施，以及 Week 2 的 **CPU Runtime 子集**：公开的 `Runtime`、`Device`、`Context`、`Stream`、`Event`、`Buffer` 和 `Task` 已连接 CPU Backend。学习计划将此称为 Week 2 M1，但正式规范将 Runtime 归入 M3；由于 Kernel Backend 和 Driver 尚未实现，不能宣称正式 G1/G3 通过。学习笔记与真实验收记录见 [docs/study/week2](docs/study/week2/README.md)。
+Week 3 已实现 Linux 字符设备 `/dev/mini_accel` 的设备查询和 Context 创建、销毁。见[零基础学习笔记](docs/study/week3/README.md)和[QEMU 验收记录](docs/study/week3/acceptance.md)。当前驱动仅覆盖 D0/D1 控制链路。
+
+项目还包含 Week 1 的 M0 基础设施，以及 Week 2 的 **CPU Runtime 子集**：公开的 `Runtime`、`Device`、`Context`、`Stream`、`Event`、`Buffer` 和 `Task` 已连接 CPU Backend。学习计划将此称为 Week 2 M1，但正式规范将 Runtime 归入 M3；完整 Kernel Backend 尚未实现。学习笔记与真实验收记录见 [docs/study/week2](docs/study/week2/README.md)。
 
 ## 目录结构
 
