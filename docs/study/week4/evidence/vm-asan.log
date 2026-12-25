@@ -1,0 +1,33 @@
+Linux 7.0.0-44-generic x86_64 GNU/Linux
+crw-------    1 0        0         240,   0 Dec 25 06:50 /dev/mini_accel
+240:0
+QUERY abi=1 contexts=64 inflight=16 depth=256 caps=3 CREATE/DESTROY handle=1
+openat(-100, "/dev/mini_accel", 0x80002) = 3
+ioctl(3, 0xc0284d00, <addr>)    = 0
+ioctl(3, 0xc0184d01, <addr>)    = 0
+ioctl(3, 0x40184d02, <addr>)    = 0
+close(3)                                = 0
+QUERY abi=1 contexts=64 inflight=16 depth=256 caps=3 CREATE/DESTROY handle=2
+PASS command, pointer, reserved, limits, invalid and duplicate handle
+PASS fork independent open, dup shared ownership
+PASS competing destroy, 1000 create/destroy, 100 open/close
+PASS copyout rollback, global quota, final close and refill
+SUBMIT ctx=1136 delay=1 nop=2 QUEUED; WAIT(0)=EAGAIN WAIT(10)=ETIMEDOUT
+PASS poll/read FIFO ids=1,2,3 completed_ns=17346197645 repeated WAIT, REAP and destroy
+PASS bad inputs, rollback, invalid ID, foreign context and process isolation
+PASS EINTR read, poll, WAIT then blocking read and WAIT retry
+PASS 4 threads x 250, FIFO 1024 full + wrap, 1025 ordered records
+PASS device capacity 256 across clients, no sequence consumed
+PASS close during RUNNING with 15 queued jobs
+PASS unload and registration cleanup
+[   11.448825] miniaccel week2: hello module loaded
+[   11.496269] miniaccel week2: hello module unloaded
+[   11.697291] mini_accel: loaded 240:0
+[   16.802777] mini_accel: submitter=test_kernel_asy pid=105 sequence=1
+[   16.805912] mini_accel: worker=kworker/u8:2 pid=37 sequence=1
+[   20.630688] mini_accel: active=0 canceled=15
+[   20.656419] mini_accel: unloaded, live_contexts=0
+WEEK3 PASS
+PASS 100 extra load/unload cycles, no residual nodes or active jobs
+WEEK4 PASS
+[   45.509022] reboot: Power down
