@@ -1,0 +1,28 @@
+configure	0	cmake -S . -B build/week5 -DCMAKE_BUILD_TYPE=Debug -DMINIACCEL_VM_TESTS=OFF
+asan-configure	0	cmake -S . -B build/week5-vm -DCMAKE_BUILD_TYPE=Debug -DMINIACCEL_VM_TESTS=ON -DMINIACCEL_SANITIZER=address-undefined
+format	1	clang-format --dry-run --Werror src/backends/backend.hpp src/backends/kernel/kernel_driver_backend.{cpp,hpp} src/runtime/{runtime.cpp,testing.hpp} tests/integration/{test_kernel_routing,test_runtime,test_runtime_kernel}.cpp tests/unit/test_kernel_backend.cpp
+build	0	cmake --build build/week5 -j 4
+format-final	0	clang-format --dry-run --Werror src/backends/backend.hpp src/backends/kernel/kernel_driver_backend.{cpp,hpp} src/runtime/{runtime.cpp,testing.hpp} tests/integration/{test_kernel_routing,test_runtime,test_runtime_kernel}.cpp tests/unit/test_kernel_backend.cpp
+syntax	0	bash -n scripts/run_week3_vm.sh && bash -n scripts/run_week5_vm.sh && sh -n scripts/week3_init.sh
+vm-list	0	ctest --test-dir build/week5-vm -N -L kernel
+ctest	0	ctest --test-dir build/week5 --output-on-failure -j 3
+routing	0	ctest --test-dir build/week5 -R '^routing_' --repeat until-fail:50 --output-on-failure
+asan-build	0	cmake --build build/week5-vm -j 3 --target test_kernel_control test_kernel_backend test_runtime test_runtime_kernel test_kernel_routing test_kernel_async
+format-final	0	clang-format --dry-run --Werror src/backends/backend.hpp src/backends/kernel/kernel_driver_backend.{cpp,hpp} src/runtime/{runtime.cpp,testing.hpp} tests/integration/{test_kernel_routing,test_runtime,test_runtime_kernel}.cpp tests/unit/test_kernel_backend.cpp
+build-final	0	cmake --build build/week5 -j 4
+ctest-final	0	ctest --test-dir build/week5 --output-on-failure -j 3
+routing-final	0	ctest --test-dir build/week5 -R '^routing_' --repeat until-fail:50 --output-on-failure
+absent	0	build/week5/test_runtime absent
+vector	0	build/week5/runtime_vector_add
+vm	0	scripts/run_week5_vm.sh build/week5 async
+asan-build-final	0	cmake --build build/week5-vm -j 3 --target test_kernel_control test_kernel_backend test_runtime test_runtime_kernel test_kernel_routing test_kernel_async
+release-configure	0	cmake -S . -B build/week5-release -DCMAKE_BUILD_TYPE=Release -DMINIACCEL_VM_TESTS=OFF
+asan-host	0	ctest --test-dir build/week5-vm --output-on-failure -R '^(kernel_backend_unit|routing_.*)$'
+release-build	0	cmake --build build/week5-release -j 3 --target test_kernel_backend test_runtime test_runtime_kernel runtime_vector_add
+release-test	0	ctest --test-dir build/week5-release --output-on-failure -R '^(runtime_absent|runtime_basic|kernel_backend_unit)$'
+vm-final	0	scripts/run_week5_vm.sh build/week5 async
+tsan-configure	0	cmake -S . -B build/week5-tsan -DCMAKE_BUILD_TYPE=Debug -DMINIACCEL_SANITIZER=thread -DMINIACCEL_VM_TESTS=OFF
+tsan-build	0	cmake --build build/week5-tsan -j 4 --target test_kernel_backend test_kernel_routing test_runtime
+asan-vm	0	scripts/run_week5_vm.sh build/week5-vm async
+tsan-example	0	cmake --build build/week5-tsan --target runtime_vector_add -j 3
+tsan	0	setarch x86_64 -R ctest --test-dir build/week5-tsan --output-on-failure -R '^(runtime_.*|kernel_backend_unit|routing_.*)$'

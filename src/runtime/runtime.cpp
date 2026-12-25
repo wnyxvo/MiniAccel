@@ -14,12 +14,21 @@
 
 #include "backends/backend.hpp"
 #include "backends/cpu/cpu_backend.hpp"
+#ifdef __linux__
+#include "backends/kernel/kernel_driver_backend.hpp"
+#endif
 #include "core/task_state.hpp"
 
 namespace miniaccel::internal {
 
 struct Node;
 struct DeviceState;
+#ifndef NDEBUG
+thread_local std::shared_ptr<IBackend> next_kernel_for_test;
+void injectKernelForTest(std::shared_ptr<IBackend> backend) {
+  next_kernel_for_test = std::move(backend);
+}
+#endif
 
 /**
  * @brief Context 的内部状态（PIMPL 实体）
@@ -28,21 +37,28 @@ struct DeviceState;
  * 活跃内存映射计数（maps），以及下属 Stream/Buffer 的弱引用和任务索引。
  */
 struct ContextState {
-  std::shared_ptr<DeviceState> device;       ///< 强引用父级 Device，防止子对象存活时设备提前析构
-  BackendContextHandle backend_context{};    ///< 底层后端分配的上下文句柄
-  uint64_t id{};                             ///< 设备内唯一的 Context ID
-  uint32_t generation{};                     ///< 所属 Runtime 代际版本号（用于 TaskToken 防 ABA）
-  uint64_t next_sequence{1};                 ///< Context 内单调递增的任务序号（0 保留为耗尽哨兵）
-  size_t max_pending{};                      ///< 允许排队与在途的最大任务数上限
-  size_t pending{};                          ///< 当前尚未进入终态的任务数量
-  size_t operations{};                       ///< 正在锁外执行后端调用（alloc/map/unmap）的在途计数
-  size_t maps{};                             ///< 当前上下文中所有 Buffer 累计的活跃 map 次数
-  bool closing{};                            ///< 正在关闭标志：置位后拒绝新提交/新分配/新映射
-  bool closed{};                             ///< 已彻底关闭标志（后端上下文已销毁）
-  bool finalizing{};                         ///< 正在锁外销毁后端资源标志，防止并发 closeContext 重入
-  std::vector<std::weak_ptr<StreamState>> streams;  ///< 下属 Stream 弱引用集合（避免循环引用）
+  Status acknowledgment_error;
+#ifndef NDEBUG
+  uint64_t acknowledgments{};
+#endif
+  std::shared_ptr<DeviceState>
+      device;  ///< 强引用父级 Device，防止子对象存活时设备提前析构
+  BackendContextHandle backend_context{};  ///< 底层后端分配的上下文句柄
+  uint64_t id{};                           ///< Runtime 内唯一的 Context ID
+  uint32_t generation{};  ///< 所属 Runtime 代际版本号（用于 TaskToken 防 ABA）
+  uint64_t next_sequence{1};  ///< Context 内单调递增，0 表示耗尽
+  size_t max_pending{};       ///< 允许排队与在途的最大任务数上限
+  size_t pending{};           ///< 当前尚未进入终态的任务数量
+  size_t operations{};        ///< 锁外后端操作计数（含 REAP）
+  size_t maps{};              ///< 当前上下文中所有 Buffer 累计的活跃 map 次数
+  bool closing{};             ///< 正在关闭标志：置位后拒绝新提交/新分配/新映射
+  bool closed{};              ///< 已彻底关闭标志（后端上下文已销毁）
+  bool finalizing{};  ///< 正在锁外销毁后端资源标志，防止并发 closeContext 重入
+  std::vector<std::weak_ptr<StreamState>>
+      streams;  ///< 下属 Stream 弱引用集合（避免循环引用）
   std::vector<std::weak_ptr<BufferState>> buffers;  ///< 下属 Buffer 弱引用集合
-  std::unordered_map<uint64_t, std::shared_ptr<Node>> tasks;  ///< 活跃任务表：sequence -> Node
+  std::unordered_map<uint64_t, std::shared_ptr<Node>>
+      tasks;  ///< 活跃任务表：sequence -> Node
   ~ContextState() noexcept;
 };
 
@@ -50,10 +66,11 @@ struct ContextState {
  * @brief Buffer 的内部状态（PIMPL 实体）
  */
 struct BufferState {
-  std::shared_ptr<ContextState> context;  ///< 强引用所属 Context，保证 Buffer 存活期间上下文有效
-  BackendBufferHandle handle{};           ///< 后端缓冲区句柄（0 表示已释放）
-  size_t size{};                          ///< 缓冲区字节大小
-  size_t maps{};                          ///< 当前 Buffer 的活跃 map 引用计数（支持嵌套 map/unmap）
+  std::shared_ptr<ContextState>
+      context;  ///< 强引用所属 Context，保证 Buffer 存活期间上下文有效
+  BackendBufferHandle handle{};  ///< 后端缓冲区句柄（0 表示已释放）
+  size_t size{};                 ///< 缓冲区字节大小
+  size_t maps{};  ///< 当前 Buffer 的活跃 map 引用计数（支持嵌套 map/unmap）
   ~BufferState() noexcept;
 };
 
@@ -70,26 +87,31 @@ struct Node {
     Finished      ///< 已进入终态（Completed / Failed / Canceled）
   };
 
-  std::shared_ptr<TaskRecord> record;               ///< 对应的任务状态机与埋点记录
-  std::vector<std::shared_ptr<Node>> dependencies;  ///< 前置依赖节点列表（同 Stream 前驱 + Event 标记）
-  std::vector<std::shared_ptr<Buffer>> buffers;     ///< 持有任务关联 Buffer 的强引用，防止异步执行期 UAF
-  BackendCommand command;                           ///< 校验转换后的后端命令参数
-  BackendTaskId backend_id{};                       ///< 后端返回的在途任务 ID（用于匹配完成事件）
-  Phase phase{Phase::Waiting};                      ///< 当前调度阶段
-  bool marker{};                                    ///< true 表示纯用户态同步节点（Event::record / waitEvent），不下发后端
-  Status result;                                    ///< 节点终态结果（供下游依赖检查是否触发 DependencyFailed）
+  std::shared_ptr<TaskRecord> record;  ///< 对应的任务状态机与埋点记录
+  std::vector<std::shared_ptr<Node>>
+      dependencies;  ///< 前置依赖节点列表（同 Stream 前驱 + Event 标记）
+  std::vector<std::shared_ptr<Buffer>>
+      buffers;             ///< 持有任务关联 Buffer 的强引用，防止异步执行期 UAF
+  BackendCommand command;  ///< 校验转换后的后端命令参数
+  BackendTaskId backend_id{};   ///< 后端返回的在途任务 ID（用于匹配完成事件）
+  Phase phase{Phase::Waiting};  ///< 当前调度阶段
+  bool marker{};                ///< Event 同步节点只在用户态处理
+  Status result;  ///< 节点终态结果（供下游依赖检查是否触发 DependencyFailed）
 };
 
 /**
  * @brief Stream 的内部状态（FIFO 异步命令队列）
  */
 struct StreamState {
-  std::shared_ptr<ContextState> context;    ///< 强引用所属 Context
-  std::deque<std::shared_ptr<Node>> queue;  ///< 未完成节点的 FIFO 队列（调度器只推进队首节点）
-  std::shared_ptr<Node> tail;               ///< 当前流最新入队的尾节点（用于串联同流 FIFO 依赖与快照同步）
-  Status first_error;                       ///< 本流历史上记录的首个错误状态
-  uint64_t first_error_sequence{};          ///< 首个错误对应的任务序号（0 表示尚未出错）
-  bool closing{};                           ///< 流正在关闭标志
+  std::shared_ptr<ContextState> context;  ///< 强引用所属 Context
+  std::deque<std::shared_ptr<Node>>
+      queue;  ///< 未完成节点的 FIFO 队列（调度器只推进队首节点）
+  std::shared_ptr<Node>
+      tail;  ///< 当前流最新入队的尾节点（用于串联同流 FIFO 依赖与快照同步）
+  Status first_error;  ///< 本流历史上记录的首个错误状态
+  uint64_t
+      first_error_sequence{};  ///< 首个错误对应的任务序号（0 表示尚未出错）
+  bool closing{};              ///< 流正在关闭标志
 };
 
 /**
@@ -97,8 +119,21 @@ struct StreamState {
  */
 struct EventState {
   std::shared_ptr<ContextState> context;  ///< 强引用所属 Context
-  std::shared_ptr<Node> marker;           ///< 最近一次 record() 在目标 Stream 中插入的标记节点
-  uint64_t generation{};                  ///< 记录代际计数（每次 record 递增）
+  std::shared_ptr<Node>
+      marker;             ///< 最近一次 record() 在目标 Stream 中插入的标记节点
+  uint64_t generation{};  ///< 记录代际计数（每次 record 递增）
+};
+
+// Shared by all devices and generations of one Runtime. Zero means exhausted.
+struct ContextIds {
+  std::mutex mutex;
+  uint64_t next{1};
+
+  uint64_t take() {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!next) return 0;
+    return next++;
+  }
 };
 
 /**
@@ -108,8 +143,13 @@ struct EventState {
  *   stop_mutex -> routing_mutex -> mutex
  */
 struct DeviceState {
-  explicit DeviceState(uint32_t generation_in)
-      : backend(std::make_shared<CpuBackend>()), generation(generation_in) {}
+  DeviceState(std::shared_ptr<IBackend> impl, BackendKind kind,
+              const char* name, std::shared_ptr<ContextIds> ids,
+              uint32_t generation_in)
+      : backend(std::move(impl)),
+        info{0, kind, name, 0},
+        context_ids(std::move(ids)),
+        generation(generation_in) {}
   ~DeviceState() noexcept;
 
   /// 初始化后端并启动 scheduler / dispatcher 两根后台线程
@@ -124,41 +164,50 @@ struct DeviceState {
   /// 完成分派线程主循环：轮询后端完成事件并推进任务终态
   void completionLoop();
 
-  /// 统一终态收尾函数（调用方必须持有 mutex；通过 refs 把 Buffer 移出到锁外释放）
+  /// 统一终态收尾函数（调用方必须持有 mutex；通过 refs 把 Buffer
+  /// 移出到锁外释放）
   void finishLocked(const std::shared_ptr<StreamState>& stream,
                     const std::shared_ptr<Node>& node, TaskState terminal,
                     Status status, std::vector<std::shared_ptr<Buffer>>& refs);
 
-  std::shared_ptr<IBackend> backend;                 ///< 底层执行后端抽象（当前为 CpuBackend）
-  BackendCapabilities capabilities;                  ///< 后端支持的操作码能力位快照
-  std::mutex mutex;                                  ///< 保护设备内所有 Context/Stream/Node 状态的主锁
-  std::condition_variable changed;                   ///< 状态变更条件变量（唤醒调度线程或等待关闭的线程）
-  // 串行化“提交后端 -> 发布 backend_id”短窗口与完成事件消费，防止任务完成先于 ID 写入
+  const std::shared_ptr<IBackend> backend;
+  DeviceInfo info;
+  const std::shared_ptr<ContextIds> context_ids;
+  BackendCapabilities capabilities;  ///< 后端支持的操作码能力位快照
+  std::mutex mutex;  ///< 保护设备内所有 Context/Stream/Node 状态的主锁
+  std::condition_variable
+      changed;  ///< 状态变更条件变量（唤醒调度线程或等待关闭的线程）
+  // 串行化“提交后端 -> 发布 backend_id”短窗口与完成事件消费，防止任务完成先于
+  // ID 写入
   std::mutex routing_mutex;
-  std::mutex stop_mutex;                             ///< 保证 stop() 并发调用的幂等性
-  std::vector<std::weak_ptr<ContextState>> contexts; ///< 已注册的 Context 弱引用列表
-  std::vector<std::weak_ptr<StreamState>> streams;   ///< 已注册的 Stream 弱引用列表（供轮询调度）
-  size_t next_stream{};                              ///< Round-Robin 轮询游标
-  size_t opening_contexts{};                         ///< 正在锁外创建后端 Context 的在途计数
-  uint64_t next_context{1};                          ///< 单调递增的 Context ID 分配器
-  uint32_t generation;                               ///< 当前设备实例所属的 Runtime 代际
-  bool accepting{true};                              ///< 是否允许创建新 Context（shutdown 时置 false）
-  bool stopping{};                                   ///< 通知 schedulerLoop 退出的标志
-  bool stopped{};                                    ///< stop() 已完成的幂等标志
-  bool faulted{};                                    ///< 后端完成链路发生致命错误标志（用于唤醒等待关闭的线程防死等）
-  std::thread scheduler;                             ///< 用户态依赖调度与下发线程
-  std::thread dispatcher;                            ///< 后端完成事件轮询与分派线程
+  std::mutex stop_mutex;  ///< 保证 stop() 并发调用的幂等性
+  std::vector<std::weak_ptr<ContextState>>
+      contexts;  ///< 已注册的 Context 弱引用列表
+  std::vector<std::weak_ptr<StreamState>>
+      streams;                ///< 已注册的 Stream 弱引用列表（供轮询调度）
+  size_t next_stream{};       ///< Round-Robin 轮询游标
+  size_t opening_contexts{};  ///< 正在锁外创建后端 Context 的在途计数
+  uint32_t generation;        ///< 当前设备实例所属的 Runtime 代际
+  bool accepting{true};       ///< 是否允许创建新 Context（shutdown 时置 false）
+  bool stopping{};            ///< 通知 schedulerLoop 退出的标志
+  bool stopped{};             ///< stop() 已完成的幂等标志
+  Status completion_error;
+  bool faulted{};          ///< 完成通道故障时唤醒等待关闭的线程
+  std::thread scheduler;   ///< 用户态依赖调度与下发线程
+  std::thread dispatcher;  ///< 后端完成事件轮询与分派线程
 };
 
 /**
- * @brief Runtime 的内部状态（全局单例级入口）
+ * @brief 每个 Runtime 独立管理的设备与生命周期
  */
 struct RuntimeState {
-  std::mutex mutex;                      ///< 保护 device / generation / closing 状态
-  std::mutex shutdown_mutex;             ///< 串行化 shutdown() 过程
-  std::shared_ptr<DeviceState> device;   ///< 当前活跃的设备实例
-  uint32_t generation{};                 ///< Runtime 初始化代际（防止重启后 Token 冲突）
-  bool closing{};                        ///< 正在执行 shutdown 标志
+  std::mutex mutex;
+  std::mutex lifecycle;
+  Status kernel_error;
+  std::vector<std::shared_ptr<DeviceState>> devices;
+  std::shared_ptr<ContextIds> ids = std::make_shared<ContextIds>();
+  uint32_t generation{};
+  bool closing{};
 };
 
 /**
@@ -190,7 +239,14 @@ struct Factory {
 #ifndef NDEBUG
   /// Debug 构建专用：提取底层 CpuBackend 与 TaskTimes 供确定性测试使用
   static std::shared_ptr<CpuBackend> cpuBackend(const Device& device) {
-    return std::static_pointer_cast<CpuBackend>(device.state_->backend);
+    return std::dynamic_pointer_cast<CpuBackend>(device.state_->backend);
+  }
+  static uint64_t contextId(const Context& context) {
+    return context.state_->id;
+  }
+  static uint64_t acknowledgments(const Context& context) {
+    std::lock_guard<std::mutex> lock(context.state_->device->mutex);
+    return context.state_->acknowledgments;
   }
   static TaskTimes taskTimes(const Task& task) { return task.record_->times(); }
 #endif
@@ -221,6 +277,8 @@ Result<std::shared_ptr<Node>> admitLocked(
     const std::shared_ptr<Node>& dependency, std::shared_ptr<Task>* task) {
   auto& ctx = *stream->context;
   if (ctx.closing || stream->closing) return closed();
+  if (ctx.device->faulted)
+    return Status{StatusCode::BackendUnavailable, "completion fault"};
   if (ctx.pending >= ctx.max_pending)
     return Status{StatusCode::QueueFull, "context pending queue full"};
   if (!ctx.next_sequence)
@@ -274,7 +332,8 @@ Result<std::shared_ptr<Node>> admitLocked(
  * @brief 校验用户态 Command 合法性并转换为 BackendCommand
  *
  * 检查项包括：后端能力位、操作码专属参数范围、Buffer 数量与非空性、
- * 跨 Context 隔离校验、偏移/长度防溢出越界检查，以及 VectorAdd 输入输出别名冲突检查。
+ * 跨 Context 隔离校验、偏移/长度防溢出越界检查，以及 VectorAdd
+ * 输入输出别名冲突检查。
  */
 Status validateLocked(const ContextState& ctx, const Command& command,
                       BackendCommand* converted) {
@@ -349,7 +408,8 @@ Status validateLocked(const ContextState& ctx, const Command& command,
         !valid(2, command.dst_offset))))
     return {StatusCode::InvalidArgument, "buffer range invalid"};
 
-  // 禁止 VectorAdd 的输出缓冲区与任一输入缓冲区指向同一底层句柄（防原地读写别名问题）
+  // 禁止 VectorAdd
+  // 的输出缓冲区与任一输入缓冲区指向同一底层句柄（防原地读写别名问题）
   if (command.opcode == miniaccel::Opcode::VectorAdd &&
       (converted->buffers[0] == converted->buffers[2] ||
        converted->buffers[1] == converted->buffers[2]))
@@ -363,6 +423,7 @@ Status DeviceState::start() {
   auto status = backend->initialize();
   if (!status.ok()) return status;
   capabilities = backend->capabilities();
+  info.capability_bits = capabilities.opcode_bits;
   try {
     scheduler = std::thread([this] { schedulerLoop(); });
     dispatcher = std::thread([this] { completionLoop(); });
@@ -381,8 +442,8 @@ DeviceState::~DeviceState() noexcept { stop(); }
  *
  * 关闭顺序严格编排：
  * 1. 先停 scheduler 线程（不再有新任务下发后端）；
- * 2. 再关闭 backend（唤醒并终止阻塞在 pollCompletions 上的 dispatcher）；
- * 3. 最后回收 dispatcher 线程。
+ * 2. 唤醒阻塞在 pollCompletions 上的 dispatcher；
+ * 3. 回收 dispatcher 线程，最后释放设备 fd。
  */
 void DeviceState::stop() noexcept {
   std::lock_guard<std::mutex> stop_lock(stop_mutex);
@@ -394,16 +455,19 @@ void DeviceState::stop() noexcept {
     changed.notify_all();
   }
   if (scheduler.joinable()) scheduler.join();
-  backend->shutdown();
+  backend->interruptPoll();
   if (dispatcher.joinable()) dispatcher.join();
+  backend->shutdown();
   stopped = true;
 }
 
 /**
- * @brief 将流队首节点推进至终态并清理内部跟踪状态（调用方必须持有 device.mutex）
+ * @brief 将流队首节点推进至终态并清理内部跟踪状态（调用方必须持有
+ * device.mutex）
  *
  * 关键细节：不在此函数内直接清空 node->buffers，而是 swap 到外部传入的 refs，
- * 由调用方在释放 device.mutex 后再销毁，避免 ~BufferState() 再次请求 device.mutex 引发自死锁。
+ * 由调用方在释放 device.mutex 后再销毁，避免 ~BufferState() 再次请求
+ * device.mutex 引发自死锁。
  */
 void DeviceState::finishLocked(const std::shared_ptr<StreamState>& stream,
                                const std::shared_ptr<Node>& node,
@@ -447,15 +511,17 @@ void DeviceState::finishLocked(const std::shared_ptr<StreamState>& stream,
  * @brief 用户态调度线程主循环
  *
  * 职责：
- * 1. 对所有活跃 Stream 做 Round-Robin 公平轮询，仅考察各流队首节点（保证单流 FIFO）；
+ * 1. 对所有活跃 Stream 做 Round-Robin 公平轮询，仅考察各流队首节点（保证单流
+ * FIFO）；
  * 2. 若 Stream/Context 正在关闭，立即取消未下发节点；
  * 3. 若前置依赖存在失败，跳过后端直接触发 DependencyFailed 级联失败；
  * 4. 若为纯调度标记节点（Event），直接就地完成；
- * 5. 普通任务则释放主锁、持 routing_mutex 下发后端；若遇 QueueFull 则退回 Ready 短暂退避重试。
+ * 5. 普通任务则释放主锁、持 routing_mutex 下发后端；若遇 QueueFull 则退回 Ready
+ * 短暂退避重试。
  */
 void DeviceState::schedulerLoop() {
   std::unique_lock<std::mutex> lock(mutex);
-  while (!stopping) {
+  while (!stopping && !faulted) {
     std::shared_ptr<StreamState> selected;
     std::shared_ptr<Node> node;
     const size_t count = streams.size();
@@ -537,13 +603,15 @@ void DeviceState::schedulerLoop() {
     }
 
     // 路径 4：普通任务下发后端
-    // 先标记为 Dispatching 并释放主锁，避免 backend->submit() 阻塞其他线程访问 Runtime
+    // 先标记为 Dispatching 并释放主锁，避免 backend->submit() 阻塞其他线程访问
+    // Runtime
     node->phase = Node::Phase::Dispatching;
     const auto backend_context = selected->context->backend_context;
     lock.unlock();
 
     BackendTaskId backend_id{};
-    // 加 routing_mutex 锁住“提交 -> 发布 backend_id”窗口，确保 completionLoop 不会抢先消费
+    // 加 routing_mutex 锁住“提交 -> 发布 backend_id”窗口，确保 completionLoop
+    // 不会抢先消费
     std::unique_lock<std::mutex> route_lock(routing_mutex);
     const auto submitted_ns = steadyNowNs();
     auto status = backend->submit(backend_context, node->command, &backend_id);
@@ -586,12 +654,14 @@ void DeviceState::completionLoop() {
   std::vector<BackendCompletion> completions;
   for (;;) {
     completions.clear();
-    const auto status = backend->pollCompletions(completions, 50);
+    const auto status = backend->pollCompletions(
+        completions, info.backend == BackendKind::Kernel ? -1 : 50);
     if (status.code == StatusCode::Timeout) continue;
-    if (status.code == StatusCode::Closed) break;
     if (!status.ok()) {
       // 后端完成通道发生不可恢复故障：标记 faulted 唤醒所有等待关闭的线程
       std::lock_guard<std::mutex> lock(mutex);
+      if (status.code == StatusCode::Closed && stopping) break;
+      completion_error = status;
       faulted = true;
       changed.notify_all();
       break;
@@ -600,8 +670,9 @@ void DeviceState::completionLoop() {
     for (auto& completion : completions) {
       std::vector<std::shared_ptr<Buffer>> release;
       // 严格遵守锁序：先 routing_mutex，再 device.mutex
-      std::lock_guard<std::mutex> route_lock(routing_mutex);
+      std::shared_ptr<ContextState> confirming;
       {
+        std::lock_guard<std::mutex> route_lock(routing_mutex);
         std::lock_guard<std::mutex> lock(mutex);
         std::shared_ptr<StreamState> found;
         std::shared_ptr<Node> node;
@@ -618,9 +689,15 @@ void DeviceState::completionLoop() {
         }
         // 收到未知任务 ID 或非终态回报，视为后端协议异常
         if (!found || !isTerminal(completion.state)) {
+          completion_error = {StatusCode::IoError,
+                              "unmatched or nonterminal completion"};
           faulted = true;
           changed.notify_all();
           continue;
+        }
+        if (info.backend == BackendKind::Kernel) {
+          confirming = found->context;
+          ++confirming->operations;
         }
         node->record->markBackendComplete(completion.completed_ns);
         finishLocked(found, node, completion.state,
@@ -628,6 +705,22 @@ void DeviceState::completionLoop() {
       }
       // 锁外销毁已完成的任务持有的 Buffer 引用
       release.clear();
+      if (confirming) {
+        // TaskRecord is terminal. Keep closeContext behind operations until
+        // the driver has confirmed REAP, without holding either Runtime lock.
+        auto ack = backend->acknowledgeCompletion(completion.id);
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!ack.ok()) {
+          confirming->closing = true;
+          if (confirming->acknowledgment_error.ok())
+            confirming->acknowledgment_error = std::move(ack);
+        }
+#ifndef NDEBUG
+        if (ack.ok()) ++confirming->acknowledgments;
+#endif
+        --confirming->operations;
+        changed.notify_all();
+      }
     }
   }
 }
@@ -650,8 +743,10 @@ Status closeStream(const std::shared_ptr<StreamState>& stream) {
  * @brief 安全关闭 Context 并释放关联的所有后端资源
  *
  * 执行流程：
- * 1. 置 closing=true 拦截新操作，等待所有 pending 任务、在途 operations 与并发 finalizing 归零；
- * 2. 若仍有未解除的 Buffer 映射（context->maps > 0），返回 Busy 拒绝销毁底层内存；
+ * 1. 置 closing=true 拦截新操作，等待所有 pending 任务、在途 operations 与并发
+ * finalizing 归零；
+ * 2. 若仍有未解除的 Buffer 映射（context->maps > 0），返回 Busy
+ * 拒绝销毁底层内存；
  * 3. 置 finalizing=true 后在锁外逐一释放所有 Buffer 句柄并销毁后端 Context。
  */
 Status closeContext(const std::shared_ptr<ContextState>& context) {
@@ -668,7 +763,9 @@ Status closeContext(const std::shared_ptr<ContextState>& context) {
   });
   if (context->closed) return {};
   if (device.faulted)
-    return {StatusCode::BackendUnavailable, "backend completion unavailable"};
+    return {StatusCode::BackendUnavailable, device.completion_error.message};
+  if (!context->acknowledgment_error.ok())
+    return std::exchange(context->acknowledgment_error, Status{});
   if (context->pending || context->operations)
     return {StatusCode::BackendUnavailable, "backend completion unavailable"};
   if (context->maps) return {StatusCode::Busy, "buffer mappings remain"};
@@ -692,7 +789,8 @@ Status closeContext(const std::shared_ptr<ContextState>& context) {
     if (!handle) continue;
     status = device.backend->releaseBuffer(handle);
     if (!status.ok()) break;
-    // closing 状态已阻断新 map/alloc/submit，且所有 unmap 均已排空，可安全清零句柄
+    // closing 状态已阻断新 map/alloc/submit，且所有 unmap
+    // 均已排空，可安全清零句柄
     lock.lock();
     buffer->handle = 0;
     lock.unlock();
@@ -722,7 +820,8 @@ BufferState::~BufferState() noexcept {
   size_t old_maps;
   BackendBufferHandle old_handle;
   {
-    // 在锁内原子摘除句柄与映射计数，并递增 operations 阻止并发 closeContext 提前销毁后端上下文
+    // 在锁内原子摘除句柄与映射计数，并递增 operations 阻止并发 closeContext
+    // 提前销毁后端上下文
     std::lock_guard<std::mutex> lock(device.mutex);
     old_maps = maps;
     old_handle = handle;
@@ -953,7 +1052,8 @@ Status Stream::waitEvent(const Event& event) {
   if (ctx.closing || state_->closing) return internal::closed();
   if (!event.state_->marker)
     return {StatusCode::InvalidArgument, "event is unrecorded"};
-  // 在本流插入一个依赖 event->marker 的屏障 marker 节点，阻断本流后续任务直到事件完成
+  // 在本流插入一个依赖 event->marker 的屏障 marker
+  // 节点，阻断本流后续任务直到事件完成
   auto barrier = internal::admitLocked(state_, true, {}, {},
                                        event.state_->marker, nullptr);
   if (!barrier.ok()) return barrier.status();
@@ -1131,10 +1231,7 @@ Status Context::close() { return internal::closeContext(state_); }
 Device::Device(std::shared_ptr<internal::DeviceState> state)
     : state_(std::move(state)) {}
 Device::~Device() noexcept = default;
-DeviceInfo Device::info() const {
-  return {0, BackendKind::Cpu, "MiniAccel CPU Simulator",
-          state_->capabilities.opcode_bits};
-}
+DeviceInfo Device::info() const { return state_->info; }
 
 Result<std::shared_ptr<Context>> Device::createContext(
     const ContextConfig& config) {
@@ -1143,7 +1240,11 @@ Result<std::shared_ptr<Context>> Device::createContext(
   {
     std::lock_guard<std::mutex> lock(state_->mutex);
     if (!state_->accepting) return internal::closed();
-    ++state_->opening_contexts;  // 登记在途创建，防止 Runtime::shutdown 漏掉正在创建的 Context
+    if (state_->faulted)
+      return Status{StatusCode::BackendUnavailable,
+                    state_->completion_error.message};
+    ++state_->opening_contexts;  // 登记在途创建，防止 Runtime::shutdown
+                                 // 漏掉正在创建的 Context
   }
 
   auto backend_context = state_->backend->createContext(
@@ -1156,7 +1257,8 @@ Result<std::shared_ptr<Context>> Device::createContext(
     try {
       context = std::make_shared<internal::ContextState>();
       context->device = state_;
-      // 在正式注册前先标为 closed=true，确保若注册失败由下方显式回滚销毁，避免 ~ContextState 双重释放
+      // 在正式注册前先标为 closed=true，确保若注册失败由下方显式回滚销毁，避免
+      // ~ContextState 双重释放
       context->closed = true;
       context->backend_context = backend_context.value();
       context->max_pending = config.max_pending_tasks;
@@ -1168,7 +1270,8 @@ Result<std::shared_ptr<Context>> Device::createContext(
   {
     std::lock_guard<std::mutex> lock(state_->mutex);
     if (status.ok() && !state_->accepting) status = internal::closed();
-    if (status.ok() && !state_->next_context)
+    if (status.ok()) context->id = state_->context_ids->take();
+    if (status.ok() && !context->id)
       status = {StatusCode::InternalError, "context ids exhausted"};
     if (status.ok()) {
       try {
@@ -1177,11 +1280,9 @@ Result<std::shared_ptr<Context>> Device::createContext(
                            [](const auto& c) { return c.expired(); }),
             state_->contexts.end());
         state_->contexts.push_back(context);
-        context->id = state_->next_context;
         context->generation = state_->generation;
-        state_->next_context =
-            state_->next_context == UINT64_MAX ? 0 : state_->next_context + 1;
-        context->closed = false;  // 注册成功，所有权移交给 ContextState 生命周期
+        context->closed =
+            false;  // 注册成功，所有权移交给 ContextState 生命周期
       } catch (const std::bad_alloc&) {
         status = internal::outOfMemory();
       }
@@ -1216,19 +1317,43 @@ Runtime::~Runtime() noexcept {
 }
 
 Status Runtime::initialize() {
-  std::lock_guard<std::mutex> lock(state_->mutex);
-  if (state_->closing)
-    return {StatusCode::Busy, "runtime shutdown in progress"};
-  if (state_->device) return {};  // 幂等初始化
+  std::unique_lock<std::mutex> lifecycle(state_->lifecycle, std::try_to_lock);
+  if (!lifecycle || state_->closing)
+    return {StatusCode::Busy, "runtime lifecycle change in progress"};
+  if (!state_->devices.empty()) return {};
   if (state_->generation == UINT32_MAX)
     return {StatusCode::InternalError, "runtime generation exhausted"};
+
+  // Build privately. Unpublished DeviceState destructors stop partially
+  // started threads and backends without holding the registry mutex.
   try {
-    auto device =
-        std::make_shared<internal::DeviceState>(state_->generation + 1);
-    auto status = device->start();
+    std::vector<std::shared_ptr<internal::DeviceState>> devices;
+    auto cpu = std::make_shared<internal::DeviceState>(
+        std::make_shared<internal::CpuBackend>(), BackendKind::Cpu,
+        "MiniAccel CPU Simulator", state_->ids, state_->generation + 1);
+    auto status = cpu->start();
     if (!status.ok()) return status;
+    devices.push_back(std::move(cpu));
+
+    Status kernel_error{StatusCode::BackendUnavailable,
+                        "Linux driver unavailable"};
+#ifdef __linux__
+    std::shared_ptr<internal::IBackend> adapter;
+#ifndef NDEBUG
+    adapter = std::move(internal::next_kernel_for_test);
+#endif
+    if (!adapter) adapter = std::make_shared<internal::KernelDriverBackend>();
+    auto kernel = std::make_shared<internal::DeviceState>(
+        std::move(adapter), BackendKind::Kernel, "MiniAccel Kernel Driver",
+        state_->ids, state_->generation + 1);
+    kernel_error = kernel->start();
+    if (kernel_error.ok()) devices.push_back(std::move(kernel));
+#endif
+
+    std::lock_guard<std::mutex> lock(state_->mutex);
+    state_->kernel_error = std::move(kernel_error);
     ++state_->generation;
-    state_->device = std::move(device);
+    state_->devices.swap(devices);
     return {};
   } catch (const std::bad_alloc&) {
     return internal::outOfMemory();
@@ -1237,22 +1362,26 @@ Status Runtime::initialize() {
 
 std::vector<DeviceInfo> Runtime::enumerateDevices() const {
   std::lock_guard<std::mutex> lock(state_->mutex);
-  if (!state_->device || state_->closing) return {};
-  return {{0, BackendKind::Cpu, "MiniAccel CPU Simulator",
-           state_->device->capabilities.opcode_bits}};
+  std::vector<DeviceInfo> result;
+  if (!state_->closing) {
+    for (const auto& device : state_->devices) result.push_back(device->info);
+  }
+  return result;
 }
 
 Result<std::shared_ptr<Device>> Runtime::openDevice(BackendKind kind,
                                                     uint32_t ordinal) {
   std::lock_guard<std::mutex> lock(state_->mutex);
-  if (!state_->device || state_->closing) return internal::closed();
-  if (kind == BackendKind::Kernel)
-    return Status{StatusCode::BackendUnavailable,
-                  "kernel backend is not available"};
-  if (kind != BackendKind::Cpu || ordinal != 0)
+  if (state_->devices.empty() || state_->closing) return internal::closed();
+  if (ordinal || (kind != BackendKind::Cpu && kind != BackendKind::Kernel))
     return Status{StatusCode::InvalidArgument, "unknown device"};
   try {
-    return internal::Factory::device(state_->device);
+    for (const auto& device : state_->devices) {
+      if (device->info.backend == kind)
+        return internal::Factory::device(device);
+    }
+    if (kind == BackendKind::Kernel) return state_->kernel_error;
+    return Status{StatusCode::BackendUnavailable, "device unavailable"};
   } catch (const std::bad_alloc&) {
     return internal::outOfMemory();
   }
@@ -1263,32 +1392,38 @@ Result<std::shared_ptr<Device>> Runtime::openDevice(BackendKind kind,
  *
  * 1. 置 closing=true 并停止接收新 Context（accepting=false）；
  * 2. 等待所有在途 createContext 完成；
- * 3. 逐一关闭所有存活 Context（若存在未 unmap 的 Buffer 会返回 Busy 并中止关闭）；
+ * 3. 逐一关闭所有存活 Context（若存在未 unmap 的 Buffer 会返回 Busy
+ * 并中止关闭）；
  * 4. 全部 Context 关闭成功后，停止 Device 后台引擎线程并重置设备指针。
  */
 Status Runtime::shutdown() {
-  std::lock_guard<std::mutex> shutdown_lock(state_->shutdown_mutex);
-  std::shared_ptr<internal::DeviceState> device;
+  std::unique_lock<std::mutex> lifecycle(state_->lifecycle, std::try_to_lock);
+  if (!lifecycle)
+    return {StatusCode::Busy, "runtime lifecycle change in progress"};
   {
     std::lock_guard<std::mutex> lock(state_->mutex);
-    if (!state_->device) return {};
+    if (state_->devices.empty()) return {};
     state_->closing = true;
-    device = state_->device;
   }
-
-  std::vector<std::shared_ptr<internal::ContextState>> contexts;
-  {
-    std::unique_lock<std::mutex> lock(device->mutex);
+  // The lifecycle guard prevents replacement of the device list. No registry
+  // lock is held while waiting for constructors, draining or joining.
+  for (const auto& device : state_->devices) {
+    std::lock_guard<std::mutex> lock(device->mutex);
     device->accepting = false;
+  }
+  std::vector<std::shared_ptr<internal::ContextState>> contexts;
+  for (const auto& device : state_->devices) {
+    std::unique_lock<std::mutex> lock(device->mutex);
     device->changed.wait(lock, [&] { return !device->opening_contexts; });
     try {
-      for (const auto& weak : device->contexts)
+      contexts.reserve(contexts.size() + device->contexts.size());
+      for (const auto& weak : device->contexts) {
         if (auto context = weak.lock()) contexts.push_back(std::move(context));
+      }
     } catch (const std::bad_alloc&) {
       return internal::outOfMemory();
     }
   }
-
   Status first;
   for (const auto& context : contexts) {
     auto status = internal::closeContext(context);
@@ -1296,10 +1431,15 @@ Status Runtime::shutdown() {
   }
   if (!first.ok()) return first;
 
-  device->stop();
+  for (const auto& device : state_->devices) {
+    auto status = device->backend->prepareShutdown();
+    if (!status.ok()) return status;
+  }
+  for (const auto& device : state_->devices) device->stop();
+  std::vector<std::shared_ptr<internal::DeviceState>> retired;
   {
     std::lock_guard<std::mutex> lock(state_->mutex);
-    state_->device.reset();
+    state_->devices.swap(retired);
     state_->closing = false;
   }
   return {};
@@ -1312,25 +1452,32 @@ Status Runtime::shutdown() {
 // ============================================================================
 namespace miniaccel::internal {
 void pauseCpuExecutionsForTest(const Device& device) {
-  Factory::cpuBackend(device)->pauseExecutionsForTest();
+  if (auto cpu = Factory::cpuBackend(device)) cpu->pauseExecutionsForTest();
 }
 void resumeCpuExecutionsForTest(const Device& device) {
-  Factory::cpuBackend(device)->resumeExecutionsForTest();
+  if (auto cpu = Factory::cpuBackend(device)) cpu->resumeExecutionsForTest();
 }
 void pauseCpuDelaysForTest(const Device& device) {
-  Factory::cpuBackend(device)->pauseDelaysForTest();
+  if (auto cpu = Factory::cpuBackend(device)) cpu->pauseDelaysForTest();
 }
 void resumeCpuDelaysForTest(const Device& device) {
-  Factory::cpuBackend(device)->resumeDelaysForTest();
+  if (auto cpu = Factory::cpuBackend(device)) cpu->resumeDelaysForTest();
 }
 void failNextCpuExecutionForTest(const Device& device) {
-  Factory::cpuBackend(device)->failNextExecutionForTest();
+  if (auto cpu = Factory::cpuBackend(device)) cpu->failNextExecutionForTest();
+}
+uint64_t contextIdForTest(const Context& context) {
+  return Factory::contextId(context);
+}
+uint64_t acknowledgmentsForTest(const Context& context) {
+  return Factory::acknowledgments(context);
 }
 TaskTimes taskTimesForTest(const Task& task) {
   return Factory::taskTimes(task);
 }
 uint64_t cpuQueueFullCountForTest(const Device& device) {
-  return Factory::cpuBackend(device)->queueFullCountForTest();
+  auto cpu = Factory::cpuBackend(device);
+  return cpu ? cpu->queueFullCountForTest() : 0;
 }
 }  // namespace miniaccel::internal
 #endif

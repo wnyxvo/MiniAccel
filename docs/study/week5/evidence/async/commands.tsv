@@ -1,0 +1,20 @@
+configure	0	cmake -S . -B build/week5 -DCMAKE_BUILD_TYPE=Debug
+build	0	cmake --build build/week5 -j 4
+ctest	0	ctest --test-dir build/week5 --output-on-failure -j 3
+build-vm	0	cmake --build build/week5 -j 4
+build-routing	0	cmake --build build/week5 -j 4
+routing	0	ctest --test-dir build/week5 -R '^routing_' -V --output-on-failure
+vm-first	0	scripts/run_week5_vm.sh build/week5 async
+asan-config	0	cmake -S . -B build/week5-vm -DCMAKE_BUILD_TYPE=Debug -DMINIACCEL_VM_TESTS=ON -DMINIACCEL_SANITIZER=address-undefined
+debug-build	0	cmake --build build/week5 -j 4
+debug-ctest	0	ctest --test-dir build/week5 --output-on-failure -j 3
+stress	0	ctest --test-dir build/week5 -R '^routing_' --repeat until-fail:50 --output-on-failure
+asan-build	0	cmake --build build/week5-vm -j 3 --target test_kernel_control test_kernel_backend test_runtime test_runtime_kernel test_kernel_routing test_kernel_async
+list	0	ctest --test-dir build/week5-vm -N -L kernel
+vm-debug	0	scripts/run_week5_vm.sh build/week5 async
+format	0	clang-format --dry-run --Werror src/backends/kernel/kernel_driver_backend.cpp src/backends/kernel/kernel_driver_backend.hpp src/backends/backend.hpp src/runtime/testing.hpp tests/integration/test_runtime_kernel.cpp tests/integration/test_kernel_routing.cpp tests/unit/test_kernel_backend.cpp
+diff-check	0	git diff --check
+absent	0	build/week5/test_runtime absent
+vector	0	build/week5/runtime_vector_add
+syntax	0	bash -n scripts/run_week5_vm.sh && bash -n scripts/run_week3_vm.sh && sh -n scripts/week3_init.sh
+vm-asan	0	scripts/run_week5_vm.sh build/week5-vm async

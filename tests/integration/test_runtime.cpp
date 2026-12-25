@@ -64,13 +64,40 @@ struct Fixture {
     CHECK(runtime.initialize().ok());
     CHECK(runtime.initialize().ok());
     const auto devices = runtime.enumerateDevices();
-    CHECK(devices.size() == 1 && devices[0].backend == BackendKind::Cpu);
-    CHECK((devices[0].capability_bits & 0x1f) == 0x1f);
-    CHECK(runtime.openDevice(BackendKind::Kernel).status().code ==
-          StatusCode::BackendUnavailable);
+    const auto cpu =
+        std::find_if(devices.begin(), devices.end(), [](const auto& d) {
+          return d.backend == BackendKind::Cpu && d.ordinal == 0;
+        });
+    CHECK(cpu != devices.end());
+    CHECK((cpu->capability_bits & 0x1f) == 0x1f);
     device = Get(runtime.openDevice(BackendKind::Cpu));
+    const auto info = device->info();
+    CHECK(info.backend == cpu->backend && info.ordinal == cpu->ordinal);
+    CHECK(info.name == cpu->name &&
+          info.capability_bits == cpu->capability_bits);
   }
 };
+
+void DeviceContract(bool present) {
+  Fixture f;
+  const auto devices = f.runtime.enumerateDevices();
+  CHECK(devices.size() == (present ? 2u : 1u));
+  if (!present) {
+    CHECK(devices[0].backend == BackendKind::Cpu);
+    CHECK(f.runtime.openDevice(BackendKind::Kernel).status().code ==
+          StatusCode::BackendUnavailable);
+    return;
+  }
+  auto kernel = Get(f.runtime.openDevice(BackendKind::Kernel));
+  const auto info = kernel->info();
+  CHECK(info.backend == BackendKind::Kernel && info.ordinal == 0);
+  CHECK(!info.name.empty() && info.capability_bits == 3);
+  CHECK(std::count_if(devices.begin(), devices.end(), [&](const auto& d) {
+          return d.backend == info.backend && d.ordinal == info.ordinal &&
+                 d.capability_bits == info.capability_bits &&
+                 d.name == info.name;
+        }) == 1);
+}
 
 #ifndef NDEBUG
 void WaitSubmitted(const std::shared_ptr<Task>& task) {
@@ -169,8 +196,10 @@ void Basic() {
   auto new_stream = Get(new_context->createStream());
   auto new_task = Get(new_stream->submit(Nop()));
   CHECK(new_task->token().generation != next_task->token().generation);
+  CHECK(new_task->token().context_id > next_task->token().context_id);
   CheckCompleted(new_task);
   CHECK(new_context->close().ok());
+  CHECK(f.runtime.shutdown().ok());
   CHECK(f.runtime.shutdown().ok());
 }
 
@@ -324,6 +353,9 @@ void AdmissionAndLifetime() {
   orphan_map[0] = 0x73;
   orphan_context.reset();  // Destructor leaves mapped storage alive.
   CHECK(f.runtime.shutdown().code == StatusCode::Busy);
+  CHECK(f.runtime.initialize().code == StatusCode::Busy);
+  CHECK(f.runtime.enumerateDevices().empty());
+  CHECK(f.device->createContext().status().code == StatusCode::Closed);
   CHECK(orphan_map[0] == 0x73);
   CHECK(orphan_buffer->unmap().ok());
   CHECK(f.runtime.shutdown().ok());
@@ -434,7 +466,9 @@ void FastCompletions() {
 int main(int argc, char** argv) {
   CHECK(argc == 2);
   const std::string name = argv[1];
-  if (name == "basic")
+  if (name == "absent" || name == "present")
+    DeviceContract(name == "present");
+  else if (name == "basic")
     Basic();
   else if (name == "event")
     OrderAndEvents();

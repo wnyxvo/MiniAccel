@@ -1,0 +1,31 @@
+{
+  "git_commit": "4f14096bfefc0d74c7d5354e6e748d59c3e5ac5e",
+  "source": "uncommitted Week 5 control + async working tree",
+  "spec_version": "v1.0.1",
+  "os": "Ubuntu 24.04.4 LTS",
+  "kernel": "7.0.0-44-generic",
+  "compiler": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+  "cmake": "cmake version 3.28.3",
+  "cpu": "13th Gen Intel(R) Core(TM) i9-13900HX",
+  "logical_cpus": 16,
+  "vm_memory_gib": 0.75,
+  "vm_cpus": 2,
+  "vm_cpu": "max",
+  "vm": "QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)",
+  "backend": [
+    "cpu",
+    "kernel"
+  ],
+  "kernel_device_capacity": 256,
+  "max_pending_tasks": 256,
+  "max_inflight": 16,
+  "build_type": "Debug",
+  "tsan": false,
+  "worker_count": 1,
+  "workload": "VM NOP 8 streams x 100 batches of 100 total per batch, DELAY 200ms, Events, close, four controlled scenarios; functional only",
+  "warmups": 0,
+  "samples": 1,
+  "module_sha256": "4554ea095109a2e0784bcb62bfa6cc71767dbc98978242b12974fbb269600596",
+  "asan": true,
+  "ubsan": true
+}

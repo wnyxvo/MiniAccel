@@ -1,0 +1,16 @@
+Internal ctest changing into directory: <repo>/build/week5-vm
+Test project <repo>/build/week5-vm
+    Start 17: kernel_backend_unit
+1/5 Test #17: kernel_backend_unit ..............   Passed    0.13 sec
+    Start 18: routing_early
+2/5 Test #18: routing_early ....................   Passed    0.08 sec
+    Start 19: routing_reverse
+3/5 Test #19: routing_reverse ..................   Passed    0.08 sec
+    Start 20: routing_pressure
+4/5 Test #20: routing_pressure .................   Passed    0.11 sec
+    Start 21: routing_reap
+5/5 Test #21: routing_reap .....................   Passed    0.15 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Total Test time (real) =   0.58 sec

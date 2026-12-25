@@ -1,0 +1,56 @@
+Internal ctest changing into directory: <repo>/build/week5
+Test project <repo>/build/week5
+      Start 16: runtime_fast
+      Start  4: thread_pool
+      Start  3: bounded_queue
+ 1/25 Test  #3: bounded_queue ....................   Passed    1.32 sec
+      Start  9: UT-010
+ 2/25 Test  #4: thread_pool ......................   Passed    1.50 sec
+      Start  5: UT-006
+ 3/25 Test  #5: UT-006 ...........................   Passed    1.02 sec
+      Start 15: runtime_stress
+ 4/25 Test  #9: UT-010 ...........................   Passed    1.69 sec
+      Start 12: runtime_event
+ 5/25 Test #12: runtime_event ....................   Passed    0.07 sec
+      Start  2: task_state
+ 6/25 Test  #2: task_state .......................   Passed    0.06 sec
+      Start 25: example_vector_add
+ 7/25 Test #25: example_vector_add ...............   Passed    0.04 sec
+      Start 20: routing_pressure
+ 8/25 Test #20: routing_pressure .................   Passed    0.04 sec
+      Start 23: linux_process_mmap
+ 9/25 Test #23: linux_process_mmap ...............   Passed    0.03 sec
+      Start 21: routing_reap
+10/25 Test #21: routing_reap .....................   Passed    0.03 sec
+      Start 11: runtime_basic
+11/25 Test #15: runtime_stress ...................   Passed    0.80 sec
+      Start 24: runtime_vector_add
+12/25 Test #24: runtime_vector_add ...............   Passed    0.02 sec
+      Start 13: runtime_lifetime
+13/25 Test #11: runtime_basic ....................   Passed    0.06 sec
+      Start 14: runtime_failure
+14/25 Test #14: runtime_failure ..................   Passed    0.02 sec
+      Start 19: routing_reverse
+15/25 Test #13: runtime_lifetime .................   Passed    0.03 sec
+      Start 10: runtime_absent
+16/25 Test #19: routing_reverse ..................   Passed    0.02 sec
+      Start 18: routing_early
+17/25 Test #10: runtime_absent ...................   Passed    0.02 sec
+      Start  8: UT-009
+18/25 Test  #8: UT-009 ...........................   Passed    0.01 sec
+      Start 17: kernel_backend_unit
+19/25 Test #18: routing_early ....................   Passed    0.02 sec
+      Start  7: UT-008
+20/25 Test #17: kernel_backend_unit ..............   Passed    0.02 sec
+      Start  6: UT-007
+21/25 Test  #7: UT-008 ...........................   Passed    0.02 sec
+      Start  1: status
+22/25 Test  #6: UT-007 ...........................   Passed    0.01 sec
+      Start 22: uapi_layout
+23/25 Test  #1: status ...........................   Passed    0.01 sec
+24/25 Test #22: uapi_layout ......................   Passed    0.01 sec
+25/25 Test #16: runtime_fast .....................   Passed    6.14 sec
+
+100% tests passed, 0 tests failed out of 25
+
+Total Test time (real) =   6.15 sec

@@ -1,0 +1,52 @@
+Internal ctest changing into directory: <repo>/build/week5
+UpdateCTestConfiguration  from :<repo>/build/week5/DartConfiguration.tcl
+UpdateCTestConfiguration  from :<repo>/build/week5/DartConfiguration.tcl
+Test project <repo>/build/week5
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 18
+    Start 18: routing_early
+
+18: Test command: <repo>/build/week5/test_kernel_routing "early"
+18: Working Directory: <repo>/build/week5
+18: Test timeout computed to be: 30
+18: PASS early read before both publications, unknown completion fault
+1/4 Test #18: routing_early ....................   Passed    0.02 sec
+test 19
+    Start 19: routing_reverse
+
+19: Test command: <repo>/build/week5/test_kernel_routing "reverse"
+19: Working Directory: <repo>/build/week5
+19: Test timeout computed to be: 30
+19: PASS two contexts sequence=1, B then A, distinct IDs and timestamps
+2/4 Test #19: routing_reverse ..................   Passed    0.02 sec
+test 20
+    Start 20: routing_pressure
+
+20: Test command: <repo>/build/week5/test_kernel_routing "pressure"
+20: Working Directory: <repo>/build/week5
+20: Test timeout computed to be: 30
+20: PASS EAGAIN twice, stable token, one pending slot, continuous IDs
+3/4 Test #20: routing_pressure .................   Passed    0.04 sec
+test 21
+    Start 21: routing_reap
+
+21: Test command: <repo>/build/week5/test_kernel_routing "reap"
+21: Working Directory: <repo>/build/week5
+21: Test timeout computed to be: 30
+21: PASS terminal before REAP, EBUSY query, persistent EIO/ENOENT, close retry
+4/4 Test #21: routing_reap .....................   Passed    0.03 sec
+
+The following tests passed:
+	routing_early
+	routing_reverse
+	routing_pressure
+	routing_reap
+
+100% tests passed, 0 tests failed out of 4
+
+Total Test time (real) =   0.12 sec

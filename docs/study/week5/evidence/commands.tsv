@@ -1,0 +1,52 @@
+step	log	exit	command
+baseline	configure	0	cmake -S . -B build/week5 -DCMAKE_BUILD_TYPE=Debug
+baseline	build	0	cmake --build build/week5 -j 4
+baseline	ctest	0	ctest --test-dir build/week5 --output-on-failure -j 3
+step1	configure	0	cmake -S . -B build/week5 -DCMAKE_BUILD_TYPE=Debug
+step1	build	0	cmake --build build/week5 -j 4
+step1	ctest	0	ctest --test-dir build/week5 --output-on-failure -j 3
+step1	absent	0	build/week5/test_runtime absent
+step1	vector	0	build/week5/runtime_vector_add
+step1	present-gap	1	TEST_BIN=build/week5/test_kernel_control bash build/week5/gap-vm.sh
+step2	configure	0	cmake -S . -B build/week5 -DCMAKE_BUILD_TYPE=Debug
+step2	build	0	cmake --build build/week5 -j 4
+step2	ctest	0	ctest --test-dir build/week5 --output-on-failure -j 3
+step2	absent	0	build/week5/test_runtime absent
+step2	vector	0	build/week5/runtime_vector_add
+step2	basic	0	build/week5/test_runtime basic
+step2	busy	0	build/week5/test_runtime lifetime
+step3	native	0	TEST_BIN=build/week5/test_kernel_control bash scripts/run_week3_vm.sh
+step3	configure	0	cmake -S . -B build/week5 -DCMAKE_BUILD_TYPE=Debug
+step3	build	0	cmake --build build/week5 -j 4
+step3	ctest	0	ctest --test-dir build/week5 --output-on-failure -j 3
+step3	absent	0	build/week5/test_runtime absent
+step3	vector	0	build/week5/runtime_vector_add
+step3	unit	0	build/week5/test_kernel_backend
+step4	configure	0	cmake -S . -B build/week5 -DCMAKE_BUILD_TYPE=Debug
+step4	build	0	cmake --build build/week5 -j 4
+step4	ctest	0	ctest --test-dir build/week5 --output-on-failure -j 3
+step4	absent	0	build/week5/test_runtime absent
+step4	vector	0	build/week5/runtime_vector_add
+step4	unit	0	build/week5/test_kernel_backend
+step4	native	0	TEST_BIN=build/week5/test_kernel_control bash build/week5/backend-vm.sh
+step5	configure	0	cmake -S . -B build/week5 -DCMAKE_BUILD_TYPE=Debug
+step5	build	0	cmake --build build/week5 -j 4
+step5	ctest	0	ctest --test-dir build/week5 --output-on-failure -j 3
+step5	absent	0	build/week5/test_runtime absent
+step5	vector	0	build/week5/runtime_vector_add
+step5	basic	0	build/week5/test_runtime basic
+step5	busy	0	build/week5/test_runtime lifetime
+step5	unit	0	build/week5/test_kernel_backend
+step5	missing	1	scripts/run_week5_vm.sh build/week5-negative control
+step5	vm	0	scripts/run_week5_vm.sh build/week5 control
+step5	asan-config	0	cmake -S . -B build/week5-vm -DCMAKE_BUILD_TYPE=Debug -DMINIACCEL_VM_TESTS=ON -DMINIACCEL_SANITIZER=address-undefined
+step5	failing	1	scripts/run_week5_vm.sh build/week5-negative control
+step5	asan-build	0	cmake --build build/week5-vm -j 4 --target test_kernel_control test_runtime test_kernel_backend test_runtime_kernel test_kernel_async
+step5	vm-list	0	ctest --test-dir build/week5-vm -N -L kernel
+step5	asan-unit	1	build/week5-vm/test_kernel_backend
+step5	vm-asan	0	scripts/run_week5_vm.sh build/week5-vm control
+step5	format	0	clang-format --dry-run --Werror src/backends/kernel/kernel_driver_backend.cpp src/backends/kernel/kernel_driver_backend.hpp tests/integration/test_runtime_kernel.cpp tests/integration/test_runtime.cpp tests/unit/test_kernel_backend.cpp src/runtime/testing.hpp
+step5	diff	0	git diff --check
+step5	final-build	0	cmake --build build/week5 -j 4
+step5	final-ctest	0	ctest --test-dir build/week5 --output-on-failure -j 3
+step5	vm-final	0	scripts/run_week5_vm.sh build/week5 control

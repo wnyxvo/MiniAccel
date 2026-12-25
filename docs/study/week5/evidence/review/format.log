@@ -1,0 +1,4 @@
+src/runtime/runtime.cpp:99:17: error: code should be clang-formatted [-Wclang-format-violations]
+  bool marker{};  ///< true 表示纯用户态同步节点（Event::record /
+src/runtime/runtime.cpp:99:77: error: code should be clang-formatted [-Wclang-format-violations]
+  bool marker{};  ///< true 表示纯用户态同步节点（Event::record /

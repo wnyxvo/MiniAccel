@@ -1,0 +1,32 @@
+Internal ctest changing into directory: <repo>/build/week5-tsan
+Test project <repo>/build/week5-tsan
+      Start 10: runtime_absent
+ 1/13 Test #10: runtime_absent ...................   Passed    0.08 sec
+      Start 11: runtime_basic
+ 2/13 Test #11: runtime_basic ....................   Passed    0.11 sec
+      Start 12: runtime_event
+ 3/13 Test #12: runtime_event ....................   Passed    0.25 sec
+      Start 13: runtime_lifetime
+ 4/13 Test #13: runtime_lifetime .................   Passed    0.10 sec
+      Start 14: runtime_failure
+ 5/13 Test #14: runtime_failure ..................   Passed    0.08 sec
+      Start 15: runtime_stress
+ 6/13 Test #15: runtime_stress ...................   Passed    2.47 sec
+      Start 16: runtime_fast
+ 7/13 Test #16: runtime_fast .....................   Passed   15.39 sec
+      Start 17: kernel_backend_unit
+ 8/13 Test #17: kernel_backend_unit ..............   Passed    0.06 sec
+      Start 18: routing_early
+ 9/13 Test #18: routing_early ....................   Passed    0.08 sec
+      Start 19: routing_reverse
+10/13 Test #19: routing_reverse ..................   Passed    0.08 sec
+      Start 20: routing_pressure
+11/13 Test #20: routing_pressure .................   Passed    0.10 sec
+      Start 21: routing_reap
+12/13 Test #21: routing_reap .....................   Passed    0.13 sec
+      Start 24: runtime_vector_add
+13/13 Test #24: runtime_vector_add ...............   Passed    0.10 sec
+
+100% tests passed, 0 tests failed out of 13
+
+Total Test time (real) =  19.05 sec

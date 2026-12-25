@@ -20,7 +20,17 @@ chmod 755 "$root/init"
 cp driver/mini_accel.ko examples/week2/hello_module/hello_miniaccel.ko "$root/"
 bins=("$(command -v strace)" "$test_bin")
 pass="WEEK3 PASS"
-if [[ -n "${ASYNC_BIN:-}" ]]; then
+if [[ -n "${WEEK5_BUILD:-}" ]]; then
+  bins+=("$WEEK5_BUILD/test_runtime" "$WEEK5_BUILD/test_kernel_backend"
+         "$WEEK5_BUILD/test_runtime_kernel")
+  touch "$root/week5-control"
+  pass="WEEK5 CONTROL PASS"
+  if [[ ${WEEK5_MODE:-control} == async ]]; then
+    bins+=("$WEEK5_BUILD/test_kernel_routing")
+    touch "$root/week5-async"
+    pass="WEEK5 ASYNC PASS"
+  fi
+elif [[ -n "${ASYNC_BIN:-}" ]]; then
   bins+=("$ASYNC_BIN")
   pass="WEEK4 PASS"
 fi
@@ -37,7 +47,7 @@ if ! command -v qemu-system-x86_64 >/dev/null; then
         "$pkg/bin/qemu-system-x86_64" -L "$pkg/share/qemu"
         -bios "$pkg/share/seabios/bios-256k.bin")
 fi
-timeout 180s "${qemu[@]}" -machine accel=tcg -cpu max -smp 2 -m 768M \
+timeout "${VM_TIMEOUT:-180s}" "${qemu[@]}" -machine accel=tcg -cpu max -smp 2 -m 768M \
   -snapshot -nodefaults -no-reboot -display none -serial stdio -nic none \
   -kernel "$kernel" -initrd "$out/initrd.gz" \
   -append 'console=ttyS0 quiet loglevel=3 panic=-1' 2>&1 |

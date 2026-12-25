@@ -73,6 +73,11 @@ class IBackend {
                         BackendTaskId*) = 0;
   virtual Status pollCompletions(std::vector<BackendCompletion>&,
                                  int timeout_ms) = 0;
+  // Only after TaskRecord has published the terminal result.
+  virtual Status acknowledgeCompletion(BackendTaskId) { return {}; }
+  // Called after all live contexts close, while cleanup can still be retried.
+  virtual Status prepareShutdown() { return {}; }
+  virtual void interruptPoll() noexcept { shutdown(); }
   virtual void shutdown() noexcept = 0;
 };
 }  // namespace miniaccel::internal

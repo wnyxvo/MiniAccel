@@ -1,0 +1,41 @@
+117274 blocks
+Linux 7.0.0-44-generic x86_64 GNU/Linux
+crw-------    1 0        0         240,   0 Dec 25 11:11 /dev/mini_accel
+240:0
+QUERY abi=1 contexts=64 inflight=16 depth=256 caps=3 CREATE/DESTROY handle=1
+openat(-100, "/dev/mini_accel", 0x80002) = 3
+ioctl(3, 0xc0284d00, <addr>)    = 0
+ioctl(3, 0xc0184d01, <addr>)    = 0
+ioctl(3, 0x40184d02, <addr>)    = 0
+close(3)                                = 0
+QUERY abi=1 contexts=64 inflight=16 depth=256 caps=3 CREATE/DESTROY handle=2
+PASS command, pointer, reserved, limits, invalid and duplicate handle
+PASS fork independent open, dup shared ownership
+PASS competing destroy, 1000 create/destroy, 100 open/close
+PASS copyout rollback, global quota, final close and refill
+PASS context validation, rollback, EINVAL, ENOENT, EBUSY retry
+PASS discovery, ABI, capacity, capability mask, fd lifetime and shutdown
+PASS kernel backend real QUERY CREATE DESTROY and fd cleanup
+runtime present passed
+CPU/Kernel/CPU/Kernel Context IDs 1 2 3 4
+PASS dual-device control, synchronous rejection, Busy retry and reopen
+PASS early read before both publications, unknown completion fault
+PASS two contexts sequence=1, B then A, distinct IDs and timestamps
+PASS EAGAIN twice, stable token, one pending slot, continuous IDs
+PASS terminal before REAP, EBUSY query, persistent EIO/ENOENT, close retry
+PASS dual context sequence=1, DELAY timeout, NOP, Event barrier
+PASS 10000 REAP acknowledgments
+PASS shutdown drains accepted DELAY, cancels waiting NOP
+PASS 10000 NOP on 8 streams, continuous tokens and terminal results
+PASS unload and registration cleanup
+[   15.831097] miniaccel week2: hello module loaded
+[   15.867946] miniaccel week2: hello module unloaded
+[   16.003594] mini_accel: loaded 240:0
+[   39.621994] mini_accel: submitter=test_runtime_ke pid=181 sequence=1
+[   39.624232] mini_accel: worker=kworker/u8:0 pid=12 sequence=1
+[  129.749293] mini_accel: active=0 canceled=0
+[  129.774215] mini_accel: unloaded, live_contexts=0
+WEEK3 PASS
+WEEK5 CONTROL PASS
+WEEK5 ASYNC PASS
+[  130.517698] reboot: Power down

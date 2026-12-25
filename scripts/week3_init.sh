@@ -21,6 +21,18 @@ export UBSAN_OPTIONS=halt_on_error=1
 ASAN_OPTIONS=detect_leaks=0 strace -X raw -e trace=openat,ioctl,close -o /tmp/trace /bin/test_kernel_control smoke
 sed -n '/mini_accel/,/close(/p' /tmp/trace | sed -E 's/0x[[:xdigit:]]{9,}/<addr>/g'
 /bin/test_kernel_control
+if test -f /week5-control; then
+  /bin/test_kernel_backend
+  /bin/test_kernel_backend native
+  /bin/test_runtime present
+  /bin/test_runtime_kernel control
+  if test -f /week5-async; then
+    for mode in early reverse pressure reap; do
+      /bin/test_kernel_routing "$mode"
+    done
+    /bin/test_runtime_kernel async
+  fi
+fi
 if test -x /bin/test_kernel_async; then
   /bin/test_kernel_async
 fi
@@ -38,6 +50,15 @@ if grep -Ei 'BUG:|Oops:|WARNING:|KASAN:|kernel panic|general protection fault' /
   exit 1
 fi
 echo "WEEK3 PASS"
+if test -f /week5-control; then
+  grep -q 'mini_accel: active=0 canceled=0$' /tmp/log
+  echo "WEEK5 CONTROL PASS"
+  if test -f /week5-async; then
+    grep -q 'mini_accel: submitter=' /tmp/log
+    grep -q 'mini_accel: worker=' /tmp/log
+    echo "WEEK5 ASYNC PASS"
+  fi
+fi
 if test -x /bin/test_kernel_async; then
   grep -q 'mini_accel: active=0 canceled=15$' /tmp/log
   grep -q 'mini_accel: submitter=' /tmp/log

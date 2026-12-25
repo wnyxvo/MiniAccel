@@ -1,0 +1,48 @@
+Internal ctest changing into directory: <repo>/build/week5
+Test project <repo>/build/week5
+      Start 16: runtime_fast
+      Start  4: thread_pool
+      Start  3: bounded_queue
+ 1/21 Test  #3: bounded_queue ....................   Passed    1.51 sec
+      Start  9: UT-010
+ 2/21 Test  #4: thread_pool ......................   Passed    1.82 sec
+      Start 15: runtime_stress
+ 3/21 Test #15: runtime_stress ...................   Passed    0.91 sec
+      Start  5: UT-006
+ 4/21 Test  #9: UT-010 ...........................   Passed    1.62 sec
+      Start 12: runtime_event
+ 5/21 Test #12: runtime_event ....................   Passed    0.08 sec
+      Start  2: task_state
+ 6/21 Test  #2: task_state .......................   Passed    0.07 sec
+      Start 21: example_vector_add
+ 7/21 Test #21: example_vector_add ...............   Passed    0.05 sec
+      Start 19: linux_process_mmap
+ 8/21 Test #19: linux_process_mmap ...............   Passed    0.04 sec
+      Start 11: runtime_basic
+ 9/21 Test #11: runtime_basic ....................   Passed    0.03 sec
+      Start 13: runtime_lifetime
+10/21 Test #13: runtime_lifetime .................   Passed    0.03 sec
+      Start 20: runtime_vector_add
+11/21 Test #20: runtime_vector_add ...............   Passed    0.04 sec
+      Start 14: runtime_failure
+12/21 Test #14: runtime_failure ..................   Passed    0.02 sec
+      Start 10: runtime_absent
+13/21 Test #10: runtime_absent ...................   Passed    0.02 sec
+      Start  8: UT-009
+14/21 Test  #8: UT-009 ...........................   Passed    0.02 sec
+      Start 17: kernel_backend_unit
+15/21 Test #17: kernel_backend_unit ..............   Passed    0.02 sec
+      Start  7: UT-008
+16/21 Test  #7: UT-008 ...........................   Passed    0.02 sec
+      Start  6: UT-007
+17/21 Test  #6: UT-007 ...........................   Passed    0.02 sec
+      Start  1: status
+18/21 Test  #1: status ...........................   Passed    0.01 sec
+      Start 18: uapi_layout
+19/21 Test #18: uapi_layout ......................   Passed    0.01 sec
+20/21 Test  #5: UT-006 ...........................   Passed    1.02 sec
+21/21 Test #16: runtime_fast .....................   Passed    7.40 sec
+
+100% tests passed, 0 tests failed out of 21
+
+Total Test time (real) =   7.47 sec

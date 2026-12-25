@@ -2,7 +2,9 @@
 
 面向 **AI 芯片 Runtime 与 Linux 驱动框架**的 C++17 / Linux Kernel 异构计算原型工程。正式规范见 [docs/specs/README.md](docs/specs/README.md)（v1.0.1）。
 
-Week 4 已实现独立驱动的异步 NOP/DELAY、WAIT/QUERY/REAP 和 poll/read。见[分日学习笔记](docs/study/week4/README.md)和[虚拟机验收与重跑步骤](docs/study/week4/acceptance.md)。运行时仍使用 CPU Backend。
+Week 5 已接入可选的 Linux Kernel Backend，支持 Context 管理、异步 NOP/DELAY、完成分发和回收。Kernel Buffer 与 mmap 尚未实现。见[学习笔记](docs/study/week5/README.md)、[异步设计](docs/study/week5/async-design.md)和[验收记录](docs/study/week5/async-acceptance.md)。
+
+Week 4 已实现独立驱动的异步 NOP/DELAY、WAIT/QUERY/REAP 和 poll/read。见[分日学习笔记](docs/study/week4/README.md)和[虚拟机验收与重跑步骤](docs/study/week4/acceptance.md)。
 
 Week 3 已实现 Linux 字符设备 `/dev/mini_accel` 的设备查询和 Context 创建、销毁。见[零基础学习笔记](docs/study/week3/README.md)和[QEMU 验收记录](docs/study/week3/acceptance.md)。
 
