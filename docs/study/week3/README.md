@@ -36,4 +36,4 @@ C++ Application   open("/dev/mini_accel") → ioctl(fd, cmd, &req) → close(fd)
                        └── Client ─────────────┴── Context 表 ─────────┘
 ```
 
-[驱动](../../../driver/mini_accel.c)和[测试](../../../tests/integration/test_kernel_control.cpp)分别编译，共享[通信头文件](../../../uapi/miniaccel_uapi.h)。Week 2 的 C++ Runtime 还在使用 CPU Backend。本周直接调用 Linux 接口，暂时没有把 Runtime 接到驱动。阅读时可以先打开 `Smoke()`，每遇到一个函数名就回到上图定位。
+[驱动](../../../driver/mini_accel_main.c)和[测试](../../../tests/integration/test_kernel_control.cpp)分别编译，共享[通信头文件](../../../uapi/miniaccel_uapi.h)。Week 2 的 C++ Runtime 还在使用 CPU Backend。本周直接调用 Linux 接口，暂时没有把 Runtime 接到驱动。阅读时可以先打开 `Smoke()`，每遇到一个函数名就回到上图定位。

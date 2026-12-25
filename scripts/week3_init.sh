@@ -21,6 +21,9 @@ export UBSAN_OPTIONS=halt_on_error=1
 ASAN_OPTIONS=detect_leaks=0 strace -X raw -e trace=openat,ioctl,close -o /tmp/trace /bin/test_kernel_control smoke
 sed -n '/mini_accel/,/close(/p' /tmp/trace | sed -E 's/0x[[:xdigit:]]{9,}/<addr>/g'
 /bin/test_kernel_control
+if test -x /bin/test_kernel_async; then
+  /bin/test_kernel_async
+fi
 rmmod mini_accel
 for path in /dev/mini_accel /sys/class/mini_accel /sys/module/mini_accel; do
   if test -e "$path"; then echo "Residual $path"; exit 1; fi
@@ -35,3 +38,24 @@ if grep -Ei 'BUG:|Oops:|WARNING:|KASAN:|kernel panic|general protection fault' /
   exit 1
 fi
 echo "WEEK3 PASS"
+if test -x /bin/test_kernel_async; then
+  grep -q 'mini_accel: active=0 canceled=15$' /tmp/log
+  grep -q 'mini_accel: submitter=' /tmp/log
+  grep -q 'mini_accel: worker=' /tmp/log
+  for i in $(seq 1 100); do
+    insmod /mini_accel.ko
+    test -c /dev/mini_accel
+    rmmod mini_accel
+    test ! -e /dev/mini_accel
+    test ! -e /sys/module/mini_accel
+    test ! -e /sys/class/mini_accel
+  done
+  dmesg | tail -n +$((1 + $(wc -l < /tmp/before))) > /tmp/log
+  if grep -Ei 'BUG:|Oops:|WARNING:|KASAN:|kernel panic|general protection fault' /tmp/log; then
+    exit 1
+  fi
+  test "$(grep -c 'mini_accel: unloaded, live_contexts=0' /tmp/log)" = 101
+  test "$(grep -c 'mini_accel: active=0 ' /tmp/log)" = 101
+  echo "PASS 100 extra load/unload cycles, no residual nodes or active jobs"
+  echo "WEEK4 PASS"
+fi

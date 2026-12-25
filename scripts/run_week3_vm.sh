@@ -18,7 +18,13 @@ ln -s busybox "$root/bin/sh"
 cp scripts/week3_init.sh "$root/init"
 chmod 755 "$root/init"
 cp driver/mini_accel.ko examples/week2/hello_module/hello_miniaccel.ko "$root/"
-for bin in "$(command -v strace)" "$test_bin"; do
+bins=("$(command -v strace)" "$test_bin")
+pass="WEEK3 PASS"
+if [[ -n "${ASYNC_BIN:-}" ]]; then
+  bins+=("$ASYNC_BIN")
+  pass="WEEK4 PASS"
+fi
+for bin in "${bins[@]}"; do
   cp "$bin" "$root/bin/"
   ldd "$bin" | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}' |
     while read -r lib; do cp -L --parents "$lib" "$root"; done
@@ -36,4 +42,4 @@ timeout 180s "${qemu[@]}" -machine accel=tcg -cpu max -smp 2 -m 768M \
   -kernel "$kernel" -initrd "$out/initrd.gz" \
   -append 'console=ttyS0 quiet loglevel=3 panic=-1' 2>&1 |
   tr -d '\r' | tee "$out/serial.log"
-grep -qx 'WEEK3 PASS' "$out/serial.log"
+grep -qx "$pass" "$out/serial.log"

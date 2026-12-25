@@ -11,23 +11,10 @@
 #include <linux/version.h>
 #include <linux/xarray.h>
 
-#include "miniaccel_uapi.h"
+#include "mini_accel_internal.h"
 
-#define MA_NAME "mini_accel"
 #define MA_MAX_CONTEXTS 64
 #define MA_MAX_INFLIGHT 16
-#define MA_QUEUE_DEPTH 256
-
-struct ma_client {
-	struct mutex lock;
-	struct xarray contexts;
-};
-
-struct ma_context {
-	struct kref ref;
-	u32 max_inflight;
-	bool published;
-};
 
 static dev_t ma_dev;
 static struct cdev ma_cdev;
@@ -54,6 +41,15 @@ static int ma_open(struct inode *inode, struct file *file)
 
 	if (!client)
 		return -ENOMEM;
+	client->fifo = kvcalloc(MA_FIFO_SIZE, sizeof(*client->fifo),
+				GFP_KERNEL_ACCOUNT);
+	if (!client->fifo) {
+		kfree(client);
+		return -ENOMEM;
+	}
+	mutex_init(&client->read_lock);
+	mutex_init(&client->submit_lock);
+	init_waitqueue_head(&client->readable);
 	mutex_init(&client->lock);
 	xa_init(&client->contexts);
 	file->private_data = client;
@@ -67,11 +63,17 @@ static int ma_release(struct inode *inode, struct file *file)
 	unsigned long index;
 
 	/* The final file reference is gone. No ioctl can still use this table. */
+	mutex_lock(&client->lock);
+	client->closing = true;
+	mutex_unlock(&client->lock);
+	wake_up_interruptible(&client->readable);
 	xa_for_each(&client->contexts, index, ctx) {
 		xa_erase(&client->contexts, index);
+		ma_drop_jobs(client, ctx);
 		kref_put(&ctx->ref, ma_free_context);
 	}
 	xa_destroy(&client->contexts);
+	kvfree(client->fifo);
 	kfree(client);
 	return 0;
 }
@@ -111,6 +113,7 @@ static long ma_create(struct ma_client *client, void __user *arg)
 	if (!ctx)
 		return -ENOMEM;
 	kref_init(&ctx->ref);
+	xa_init(&ctx->jobs);
 	ctx->max_inflight = req.requested_max_inflight;
 	mutex_lock(&ma_id_lock);
 	if (ma_live >= MA_MAX_CONTEXTS || ma_next_id > U32_MAX) {
@@ -158,8 +161,13 @@ static long ma_destroy(struct ma_client *client, void __user *arg)
 		mutex_unlock(&client->lock);
 		return -ENOENT;
 	}
+	if (ctx->inflight) {
+		mutex_unlock(&client->lock);
+		return -EBUSY;
+	}
 	xa_erase(&client->contexts, req.context_handle);
 	mutex_unlock(&client->lock);
+	ma_drop_jobs(client, ctx);
 	kref_put(&ctx->ref, ma_free_context);
 	return 0;
 }
@@ -177,7 +185,7 @@ static long ma_ioctl(struct file *file, unsigned int cmd, unsigned long addr)
 	case MA_IOCTL_DESTROY_CONTEXT:
 		return ma_destroy(file->private_data, arg);
 	default:
-		return -ENOTTY;
+		return ma_job_ioctl(file->private_data, cmd, arg);
 	}
 }
 
@@ -185,6 +193,8 @@ static const struct file_operations ma_fops = {
 	.owner = THIS_MODULE,
 	.open = ma_open,
 	.release = ma_release,
+	.read = ma_read,
+	.poll = ma_poll,
 	.unlocked_ioctl = ma_ioctl,
 #ifdef CONFIG_COMPAT
 	.compat_ioctl = compat_ptr_ioctl,
@@ -196,9 +206,13 @@ static int __init ma_init(void)
 	struct device *dev;
 	int ret;
 
-	ret = alloc_chrdev_region(&ma_dev, 0, 1, MA_NAME);
+	/* cdev_add makes callbacks reachable, so prepare the worker first. */
+	ret = ma_jobs_init();
 	if (ret)
 		return ret;
+	ret = alloc_chrdev_region(&ma_dev, 0, 1, MA_NAME);
+	if (ret)
+		goto jobs;
 	cdev_init(&ma_cdev, &ma_fops);
 	ma_cdev.owner = THIS_MODULE;
 	ret = cdev_add(&ma_cdev, ma_dev, 1);
@@ -226,11 +240,14 @@ del:
 	cdev_del(&ma_cdev);
 unregister:
 	unregister_chrdev_region(ma_dev, 1);
+jobs:
+	ma_jobs_exit();
 	return ret;
 }
 
 static void __exit ma_exit(void)
 {
+	ma_jobs_exit();
 	device_destroy(ma_class, ma_dev);
 	class_destroy(ma_class);
 	cdev_del(&ma_cdev);
@@ -241,4 +258,4 @@ static void __exit ma_exit(void)
 module_init(ma_init);
 module_exit(ma_exit);
 MODULE_LICENSE("GPL");
-MODULE_DESCRIPTION("MiniAccel character device and context control");
+MODULE_DESCRIPTION("MiniAccel context control and asynchronous NOP/DELAY execution");
