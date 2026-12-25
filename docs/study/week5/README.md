@@ -1,6 +1,35 @@
 # Week 5 从控制路径到异步执行
 
-先读[异步执行学习笔记](async-design.md)和[异步验收、命令与原始输出](async-acceptance.md)。后续实现已开放 Kernel NOP、DELAY 和 Runtime Event。下文保留控制阶段的基线和当时的实现限制，供前后对照。
+**春招复习从这里开始。** 本周要讲清楚一个问题。应用把命令交给 Runtime 后，即使内核很快完成，为什么结果仍能交到正确的 Task 手里，关闭设备时又怎样确认资源已收回？
+
+当前版本支持 CPU 和可选的 Linux 字符设备。Kernel 开放 NOP、DELAY，Event 依赖由 Runtime 处理。Kernel Buffer、mmap、DMA 和真实硬件不在本周范围。下面的源码导航以 `cdfe838` 为准。
+
+## 三轮复习路线
+
+| 顺序 | 打开笔记与代码 | 合上资料后应该能做到 |
+|---|---|---|
+| 第一次，先会用 | [第一课，C++ 与控制路径](source-walk.md) · [公开头文件](../../../include/miniaccel/runtime.hpp) | 跑通零驱动示例，区分提交、等待、执行和关闭四种结果，用 GDB 找到提交者和完成者 |
+| 第二次，跟踪一次真实请求 | [第二课，线程与驱动推演](concurrency-lab.md) · [公开路径测试](../../../tests/integration/test_runtime_kernel.cpp#L97) | 手算两个 Context、三条流的序号和配额，画出两个早到窗口，解释为什么 read 后还要 REAP |
+| 第三次，做模拟面试 | [第三课，12 组追问与排障复盘](interview.md) · [四项受控测试](../../../tests/integration/test_kernel_routing.cpp) | 半分钟介绍项目，两分钟画调用链，一分钟复盘一次关闭失败，并说清证据边界 |
+
+如果只剩一晚，先跑第一课的 NOP，亲手画第二课的计数表与双锁时序，再让同学按第三课提问。遇到陌生词，先按下表找它在本项目中的具体位置。
+
+| 读到的词 | 先这样理解 | 打开哪里验证 |
+|---|---|---|
+| Runtime 和 Backend | 前者给应用统一接口，后者负责与某种执行环境交互 | [IBackend](../../../src/backends/backend.hpp) |
+| Context 和 Stream | 前者管理一组资源与配额，后者规定这组资源中一条命令队列的顺序 | [ContextState 与 StreamState](../../../src/runtime/runtime.cpp#L39) |
+| Task 和 Job | 应用用 Task 查询结果，驱动用 Job 管理收到的工作。Event 标记不会创建 Job | [TaskRecord](../../../src/core/task_state.cpp) · [ma_job](../../../driver/mini_accel_job.c#L11) |
+| UAPI 和 ioctl | UAPI 规定跨用户态与内核的命令及字节布局，ioctl 是传递这些请求的系统调用 | [协议头](../../../uapi/miniaccel_uapi.h) · [私有适配层](../../../src/backends/kernel/kernel_driver_backend.cpp) |
+| 背压 | 下游容量不足时，限制上游继续投入工作。先判断任务有没有被接受 | [Pressure](../../../tests/integration/test_kernel_routing.cpp#L221) |
+| 完成与回收 | 任务有最终结果和释放查询记录发生在不同时间 | [ReapFailure](../../../tests/integration/test_kernel_routing.cpp#L242) |
+
+## 怎样核实自己的说法
+
+- 问“系统应该保证什么”，查 [Runtime §3～7](../../specs/RUNTIME_SPEC.md)、[Driver §3～8](../../specs/DRIVER_SPEC.md)、[Scheduler §3～9](../../specs/SCHEDULER_SPEC.md)。
+- 问“这一版如何实现”，查[异步设计与错误恢复](async-design.md)，再点到具体函数。
+- 问“凭什么说测试通过”，查[验收报告和原始日志](async-acceptance.md)，结合[正式测试矩阵](../../specs/TEST_AND_BENCHMARK.md)区分已覆盖子场景与完整阶段验收。
+
+以下保留控制阶段的历史基线。当时尚未接入异步任务，文中的临时限制、注册数量和测试结果只描述那个阶段。
 
 ## 第一阶段公开控制路径验收
 

@@ -1,5 +1,7 @@
 # Kernel 异步提交、完成分发与确认
 
+第一次读代码可先看[从公开 API 到后端](source-walk.md)和[并发时序推演](concurrency-lab.md)。复习时用[模拟面试](interview.md)检查自己能否解释这些设计。
+
 控制阶段之后增加了私有 [IBackend](../../../src/backends/backend.hpp) 确认接口与 [KernelDriverBackend](../../../src/backends/kernel/kernel_driver_backend.cpp) 的异步路径。继续使用 UAPI v1 和每设备一条完成线程。本文把原设计与实际落点放在一起，实验命令及结果见[异步验收](async-acceptance.md)。
 
 ## 一个任务的五种身份
@@ -9,8 +11,8 @@
 | Client | 一个已打开的文件实例，dup 共享。fd 整数关掉后可被复用 | KernelDriverBackend 持有该实例，重开必须区分代际 |
 | Context Handle | 当前 Client 表内的非零 u32 | BackendContextHandle 在本实现里零扩展保存，销毁前检查本地归属 |
 | task_sequence | 每个驱动 Context 独立计数，从 1 开始 | 驱动的任务表和完成记录 |
-| BackendTaskId | 一台设备的 Backend 生命周期内唯一 | Backend 保存 (Client 代际, Handle, sequence) 到该 ID 的映射 |
-| TaskToken | Runtime 内的 (context_id, generation, sequence) | TaskRegistry 保存业务身份，按设备和 BackendTaskId 找回原任务 |
+| BackendTaskId | 一台设备的 Backend 生命周期内唯一 | 同一打开实例内的 jobs_ 用 (Handle, sequence) 匹配该 ID，跨实例由表的生命周期隔离 |
+| TaskToken | Runtime 内的 (context_id, generation, sequence) | TaskRecord 保存业务身份，Context 的 tasks 表按序号登记活跃节点，完成线程按 BackendTaskId 匹配设备上的流队首 |
 
 例如 Context A、B 的首个驱动任务都叫 1，键分别为 (本次打开, A, 1) 和 (本次打开, B, 1)。先映射到不同 BackendTaskId，再路由到各自的 TaskToken。Runtime 的 Event 标记也占用 Runtime 序号，驱动序号不能代替它。
 
@@ -35,7 +37,7 @@
 | 场景 | 控制交错的方法 | 必须断言 |
 |---|---|---|
 | 早到完成 RT-10 | 测试闸门分别停在驱动返回后映射发布前、Backend 返回后 Runtime 发布前。确认读取者拿到记录再放行，随后跑 10000 次 NOP | 每次一个终态、一次归还、一次确认，未知 ID 故障可见 |
-| 同序号双 Context | 两个 Context 各投首项，假驱动按 B、A 次序返回 sequence=1，另验真实 VM 的有序返回 | 两个独立 BackendTaskId，各自命中正确 Token，结果和时间戳不串用 |
+| 同序号双 Context | 两个 Context 各投首项，假驱动按 B、A 次序返回 sequence=1，另验 VM 真驱动的完成时间戳顺序 | 两个独立 BackendTaskId，各自命中正确 Token，结果和时间戳不串用 |
 | 背压 SCH-08 / RT-13 | 固定闸门让首两次提交返回 EAGAIN，记录 token 和 pending，释放条件允许第三次接受 | 重试期间无新 Task 或驱动序号，无忙转，最终只有一次完成 |
 | 回收失败 | 确认入口记录调用顺序，第一次模拟 EBUSY 再成功，另做持续 EIO 和未知 ENOENT | REAP 前终态已可查，重试无重复通知或额度归还，未确认时不提前销毁 |
 
@@ -91,7 +93,7 @@ CHECK(runtime.shutdown().ok());
 
 `validateLocked` 先检查设备能力和参数。Fill、Copy、VectorAdd 在 Kernel 同步返回 Unsupported，非法延迟返回 InvalidArgument。通过校验后，`admitLocked` 检查 pending、创建记录、加入 Stream 和 Context 表并建立依赖，成功才推进序号。Event 的 record 和 waitEvent 也会生成 Runtime 节点，但这些标记由调度器就地完成，不调用内核，不需要 REAP。
 
-### 2. 在三处分别看容量
+### 2. 在不同层分别看容量
 
 | 所在位置 | 何时占用 | 何时释放 | 满时谁重试 |
 |---|---|---|---|
