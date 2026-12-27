@@ -699,50 +699,57 @@ void DeviceState::completionLoop() {
     }
 
     const auto received_ns = steadyNowNs();
-    for (auto& completion : completions) {
+    // Amortize routing locks across one poll batch. Bound the critical
+    // section and leave it before any Buffer destruction or Kernel REAP.
+    for (size_t i = 0; i < completions.size();) {
       std::vector<std::shared_ptr<Buffer>> release;
       // 严格遵守锁序：先 routing_mutex，再 device.mutex
       std::shared_ptr<ContextState> confirming;
       {
         std::lock_guard<std::mutex> route_lock(routing_mutex);
         std::lock_guard<std::mutex> lock(mutex);
-        std::shared_ptr<StreamState> found;
-        std::shared_ptr<Node> node;
+        const size_t end = i + std::min<size_t>(32, completions.size() - i);
+        do {
+          auto& completion = completions[i++];
+          std::shared_ptr<StreamState> found;
+          std::shared_ptr<Node> node;
 #ifdef MINIACCEL_SCAN_STATS
-        const auto scan_start = steadyNowNs();
+          const auto scan_start = steadyNowNs();
 #endif
-        for (const auto& weak : streams) {
+          for (const auto& weak : streams) {
 #ifdef MINIACCEL_SCAN_STATS
-          ++completion_visits;
+            ++completion_visits;
 #endif
-          auto stream = weak.lock();
-          if (!stream || stream->queue.empty()) continue;
-          auto candidate = stream->queue.front();
-          if (candidate->phase == Node::Phase::Submitted &&
-              candidate->backend_id == completion.id) {
-            found = std::move(stream);
-            node = std::move(candidate);
-            break;
+            auto stream = weak.lock();
+            if (!stream || stream->queue.empty()) continue;
+            auto candidate = stream->queue.front();
+            if (candidate->phase == Node::Phase::Submitted &&
+                candidate->backend_id == completion.id) {
+              found = std::move(stream);
+              node = std::move(candidate);
+              break;
+            }
           }
-        }
 #ifdef MINIACCEL_SCAN_STATS
-        completion_ns += steadyNowNs() - scan_start;
+          completion_ns += steadyNowNs() - scan_start;
 #endif
-        // 收到未知任务 ID 或非终态回报，视为后端协议异常
-        if (!found || !isTerminal(completion.state)) {
-          completion_error = {StatusCode::IoError,
-                              "unmatched or nonterminal completion"};
-          faulted = true;
-          changed.notify_all();
-          continue;
-        }
-        if (info.backend == BackendKind::Kernel) {
-          confirming = found->context;
-          ++confirming->operations;
-        }
-        node->record->markBackendComplete(completion.completed_ns, received_ns);
-        finishLocked(found, node, completion.state,
-                     std::move(completion.status), release);
+          // 收到未知任务 ID 或非终态回报，视为后端协议异常
+          if (!found || !isTerminal(completion.state)) {
+            completion_error = {StatusCode::IoError,
+                                "unmatched or nonterminal completion"};
+            faulted = true;
+            changed.notify_all();
+            continue;
+          }
+          if (info.backend == BackendKind::Kernel) {
+            confirming = found->context;
+            ++confirming->operations;
+          }
+          node->record->markBackendComplete(completion.completed_ns,
+                                            received_ns);
+          finishLocked(found, node, completion.state,
+                       std::move(completion.status), release);
+        } while (i < end && release.empty() && !confirming);
       }
       // 锁外销毁已完成的任务持有的 Buffer 引用
       release.clear();
