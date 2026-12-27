@@ -22,7 +22,7 @@ struct TaskTimes {
   uint64_t ready_ns{};             ///< 前置依赖全部满足、进入就绪状态的时间点
   uint64_t backend_submit_ns{};    ///< 实际下发至底层后端（CPU/内核）的时间点
   uint64_t backend_complete_ns{};  ///< 底层后端执行完毕回报的时间点
-  uint64_t received_ns{};  ///< 用户态 pollCompletions 成功返回
+  uint64_t received_ns{};          ///< 用户态 pollCompletions 成功返回
   uint64_t terminal_ns{};          ///< 任务进入终态（Completed/Failed/Canceled）的时间点
 };
 

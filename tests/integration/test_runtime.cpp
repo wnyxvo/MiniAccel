@@ -323,29 +323,39 @@ void AdmissionAndLifetime() {
   CHECK(mapped_context->close().ok());
   CHECK(mapped_context->close().ok());
 
-  auto closing = Get(f.device->createContext({2, 1}));
-  auto closing_stream = Get(closing->createStream());
-  internal::pauseCpuExecutionsForTest(*f.device);
-  auto running = Get(closing_stream->submit(Nop()));
-  WaitSubmitted(running);
-  auto queued = Get(closing_stream->submit(Nop()));
-  Status close_status;
-  std::thread closer([&] { close_status = closing->close(); });
-  const auto closing_deadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  for (;;) {
-    const auto attempt = closing_stream->submit(Nop());
-    CHECK(!attempt.ok());
-    if (attempt.status().code == StatusCode::Closed) break;
-    CHECK(attempt.status().code == StatusCode::QueueFull);
-    CHECK(std::chrono::steady_clock::now() < closing_deadline);
-    std::this_thread::yield();
+  for (bool close_stream : {true, false}) {
+    auto closing = Get(f.device->createContext({2, 1}));
+    auto closing_stream = Get(closing->createStream());
+    internal::pauseCpuExecutionsForTest(*f.device);
+    auto running = Get(closing_stream->submit(Nop()));
+    WaitSubmitted(running);
+    auto queued = Get(closing_stream->submit(Nop()));
+    Status close_status;
+    std::thread closer([&] {
+      close_status = close_stream ? closing_stream->close() : closing->close();
+    });
+    std::thread waiter([&] {
+      CHECK(Get(running->wait(10000)).state == TaskState::Completed);
+    });
+    const auto closing_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    for (;;) {
+      const auto attempt = closing_stream->submit(Nop());
+      CHECK(!attempt.ok());
+      if (attempt.status().code == StatusCode::Closed) break;
+      CHECK(attempt.status().code == StatusCode::QueueFull);
+      CHECK(std::chrono::steady_clock::now() < closing_deadline);
+      std::this_thread::yield();
+    }
+    internal::resumeCpuExecutionsForTest(*f.device);
+    closer.join();
+    waiter.join();
+    CHECK(close_status.ok());
+    CHECK(Get(running->wait(5000)).state == TaskState::Completed);
+    CHECK(Get(queued->wait(5000)).state == TaskState::Canceled);
+
+    CHECK(closing->close().ok());
   }
-  internal::resumeCpuExecutionsForTest(*f.device);
-  closer.join();
-  CHECK(close_status.ok());
-  CHECK(Get(running->wait(5000)).state == TaskState::Completed);
-  CHECK(Get(queued->wait(5000)).state == TaskState::Canceled);
 
   auto orphan_context = Get(f.device->createContext());
   auto orphan_buffer = Get(orphan_context->allocateBuffer(32));
