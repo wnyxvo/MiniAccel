@@ -9,6 +9,8 @@ if [[ ! -r "$kernel" ]]; then
   echo "Set KERNEL to a readable kernel image matching the module build." >&2
   exit 1
 fi
+pkg="$out/pkg/usr"
+if [[ -n ${VM_ARCHIVE:-} ]]; then out="$VM_ARCHIVE"; fi
 mkdir -p "$out"
 root=$(mktemp -d "$out/root.XXXXXX")
 trap 'rm -rf "$root"' EXIT
@@ -51,7 +53,6 @@ done
 (cd "$root" && find . -print0 | cpio --null -o -H newc | gzip -1) > "$out/initrd.gz"
 qemu=(qemu-system-x86_64)
 if ! command -v qemu-system-x86_64 >/dev/null; then
-  pkg="$out/pkg/usr"
   qemu=(env QEMU_MODULE_DIR="$pkg/lib/x86_64-linux-gnu/qemu" LD_LIBRARY_PATH="$pkg/lib/x86_64-linux-gnu"
         "$pkg/bin/qemu-system-x86_64" -L "$pkg/share/qemu"
         -bios "$pkg/share/seabios/bios-256k.bin")

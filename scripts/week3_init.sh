@@ -22,7 +22,12 @@ if test -f /week6; then
   case $(cat /week6) in
     stress) test_kernel_stress ;;
     functional) test_kernel_mmap; kernel_buffer; test_runtime_kernel control ;;
-    bench) miniaccel_bench --backend kernel --streams 8 --iterations 1000 --output /tmp; cat /tmp/benchmark-raw.csv ;;
+    bench)
+      miniaccel_bench --backend kernel --streams 8 --iterations 1000 --output /tmp
+      gzip /tmp/benchmark-raw.csv
+      echo BEGIN_CSV
+      base64 /tmp/benchmark-raw.csv.gz
+      echo END_CSV ;;
   esac
 else
 ASAN_OPTIONS=detect_leaks=0 strace -X raw -e trace=openat,ioctl,close -o /tmp/trace /bin/test_kernel_control smoke

@@ -9,4 +9,19 @@ case $2 in
   *) exit 2 ;;
 esac
 export WEEK6_BUILD="$1" WEEK6_MODE="$2" TEST_BIN="$1/test_kernel_control"
+kernel=${KERNEL:-build/week3-vm/vmlinuz}
+version=$(file -b "$kernel" | sed -n "s/.*version \([^ ]*\).*/\1/p")
+[[ -n "$version" ]] || exit 1
+for module in driver/mini_accel.ko examples/week2/hello_module/hello_miniaccel.ko; do
+  [[ $(modinfo -F vermagic "$module") == "$version "* ]] || exit 1
+done
+mkdir -p build/w6-serial
+export VM_ARCHIVE
+VM_ARCHIVE=$(mktemp -d "$PWD/build/w6-serial/$2.XXXXXXXX")
+echo "archive=$VM_ARCHIVE"
 bash scripts/run_week3_vm.sh
+if [[ $2 == bench ]]; then
+  sed -n '/^BEGIN_CSV$/,/^END_CSV$/p' "$VM_ARCHIVE/serial.log" |
+    sed '1d;$d' | base64 -d | gzip -dc >"$VM_ARCHIVE/benchmark-raw.csv"
+  python3 benchmarks/summary.py "$VM_ARCHIVE"
+fi

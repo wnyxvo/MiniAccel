@@ -17,7 +17,10 @@
 #ifdef __linux__
 #include "backends/kernel/kernel_driver_backend.hpp"
 #endif
-#include "core/task_state.hpp"
+#include "runtime/measurement.hpp"
+#ifdef MINIACCEL_SCAN_STATS
+#include <cstdio>
+#endif
 
 namespace miniaccel::internal {
 
@@ -185,6 +188,10 @@ struct DeviceState {
       contexts;  ///< 已注册的 Context 弱引用列表
   std::vector<std::weak_ptr<StreamState>>
       streams;                ///< 已注册的 Stream 弱引用列表（供轮询调度）
+#ifdef MINIACCEL_SCAN_STATS
+  size_t scheduler_visits{}, completion_visits{}, retries{};
+  uint64_t scheduler_ns{}, completion_ns{};
+#endif
   size_t next_stream{};       ///< Round-Robin 轮询游标
   size_t opening_contexts{};  ///< 正在锁外创建后端 Context 的在途计数
   uint32_t generation;        ///< 当前设备实例所属的 Runtime 代际
@@ -236,6 +243,7 @@ struct Factory {
   static const std::shared_ptr<BufferState>& bufferState(const Buffer& buffer) {
     return buffer.state_;
   }
+  static TaskTimes taskTimes(const Task& task) { return task.record_->times(); }
 #ifndef NDEBUG
   /// Debug 构建专用：提取底层 CpuBackend 与 TaskTimes 供确定性测试使用
   static std::shared_ptr<CpuBackend> cpuBackend(const Device& device) {
@@ -248,9 +256,10 @@ struct Factory {
     std::lock_guard<std::mutex> lock(context.state_->device->mutex);
     return context.state_->acknowledgments;
   }
-  static TaskTimes taskTimes(const Task& task) { return task.record_->times(); }
 #endif
 };
+
+TaskTimes snapshotTimes(const Task& task) { return Factory::taskTimes(task); }
 
 namespace {
 constexpr uint32_t kInfinite = std::numeric_limits<uint32_t>::max();
@@ -435,7 +444,17 @@ Status DeviceState::start() {
   return {};
 }
 
-DeviceState::~DeviceState() noexcept { stop(); }
+DeviceState::~DeviceState() noexcept {
+  stop();
+#ifdef MINIACCEL_SCAN_STATS
+  std::fprintf(stderr,
+               "scheduler_visits=%zu scheduler_ns=%llu completion_visits=%zu "
+               "completion_ns=%llu retries=%zu\n",
+               scheduler_visits, static_cast<unsigned long long>(scheduler_ns),
+               completion_visits,
+               static_cast<unsigned long long>(completion_ns), retries);
+#endif
+}
 
 /**
  * @brief 幂等停止设备引擎
@@ -526,8 +545,14 @@ void DeviceState::schedulerLoop() {
     std::shared_ptr<Node> node;
     const size_t count = streams.size();
 
+#ifdef MINIACCEL_SCAN_STATS
+    const auto scan_start = steadyNowNs();
+#endif
     // Round-Robin 扫描所有流，寻找第一个可执行/可取消的队首节点
     for (size_t i = 0; i < count; ++i) {
+#ifdef MINIACCEL_SCAN_STATS
+      ++scheduler_visits;
+#endif
       const size_t index = (next_stream + i) % count;
       auto stream = streams[index].lock();
       if (!stream || stream->queue.empty()) continue;
@@ -552,6 +577,9 @@ void DeviceState::schedulerLoop() {
       break;
     }
 
+#ifdef MINIACCEL_SCAN_STATS
+    scheduler_ns += steadyNowNs() - scan_start;
+#endif
     if (!selected) {
       changed.wait(lock);
       continue;
@@ -624,6 +652,9 @@ void DeviceState::schedulerLoop() {
       if (!node->record->transition(TaskState::Submitted).ok())
         std::terminate();
     } else if (status.code == StatusCode::QueueFull) {
+#ifdef MINIACCEL_SCAN_STATS
+      ++retries;
+#endif
       // 后端队列/在途窗口满（背压）：回退至 Ready，稍后重试
       node->phase = Node::Phase::Ready;
     } else {
@@ -667,6 +698,7 @@ void DeviceState::completionLoop() {
       break;
     }
 
+    const auto received_ns = steadyNowNs();
     for (auto& completion : completions) {
       std::vector<std::shared_ptr<Buffer>> release;
       // 严格遵守锁序：先 routing_mutex，再 device.mutex
@@ -676,7 +708,13 @@ void DeviceState::completionLoop() {
         std::lock_guard<std::mutex> lock(mutex);
         std::shared_ptr<StreamState> found;
         std::shared_ptr<Node> node;
+#ifdef MINIACCEL_SCAN_STATS
+        const auto scan_start = steadyNowNs();
+#endif
         for (const auto& weak : streams) {
+#ifdef MINIACCEL_SCAN_STATS
+          ++completion_visits;
+#endif
           auto stream = weak.lock();
           if (!stream || stream->queue.empty()) continue;
           auto candidate = stream->queue.front();
@@ -687,6 +725,9 @@ void DeviceState::completionLoop() {
             break;
           }
         }
+#ifdef MINIACCEL_SCAN_STATS
+        completion_ns += steadyNowNs() - scan_start;
+#endif
         // 收到未知任务 ID 或非终态回报，视为后端协议异常
         if (!found || !isTerminal(completion.state)) {
           completion_error = {StatusCode::IoError,
@@ -699,7 +740,7 @@ void DeviceState::completionLoop() {
           confirming = found->context;
           ++confirming->operations;
         }
-        node->record->markBackendComplete(completion.completed_ns);
+        node->record->markBackendComplete(completion.completed_ns, received_ns);
         finishLocked(found, node, completion.state,
                      std::move(completion.status), release);
       }
