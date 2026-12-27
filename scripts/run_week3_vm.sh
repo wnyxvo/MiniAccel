@@ -34,6 +34,15 @@ elif [[ -n "${ASYNC_BIN:-}" ]]; then
   bins+=("$ASYNC_BIN")
   pass="WEEK4 PASS"
 fi
+if [[ -n ${WEEK6_MODE:-} ]]; then
+  case $WEEK6_MODE in
+    stress) bins+=("$WEEK6_BUILD/test_kernel_stress") ;;
+    functional) bins+=("$WEEK6_BUILD/test_kernel_mmap" "$WEEK6_BUILD/kernel_buffer" "$WEEK6_BUILD/test_runtime_kernel") ;;
+    bench) bins+=("$WEEK6_BUILD/miniaccel_bench") ;;
+  esac
+  echo "$WEEK6_MODE" > "$root/week6"
+  pass="WEEK6 $WEEK6_MODE PASS"
+fi
 for bin in "${bins[@]}"; do
   cp "$bin" "$root/bin/"
   ldd "$bin" | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}' |
@@ -51,5 +60,5 @@ timeout "${VM_TIMEOUT:-180s}" "${qemu[@]}" -machine accel=tcg -cpu max -smp 2 -m
   -snapshot -nodefaults -no-reboot -display none -serial stdio -nic none \
   -kernel "$kernel" -initrd "$out/initrd.gz" \
   -append 'console=ttyS0 quiet loglevel=3 panic=-1' 2>&1 |
-  tr -d '\r' | tee "$out/serial.log"
+  stdbuf -oL tr -d '\r' | tee "$out/serial.log"
 grep -qx "$pass" "$out/serial.log"

@@ -18,6 +18,13 @@ test -c /dev/mini_accel
 ls -l /dev/mini_accel
 cat /sys/class/mini_accel/mini_accel/dev
 export UBSAN_OPTIONS=halt_on_error=1
+if test -f /week6; then
+  case $(cat /week6) in
+    stress) test_kernel_stress ;;
+    functional) test_kernel_mmap; kernel_buffer; test_runtime_kernel control ;;
+    bench) miniaccel_bench --backend kernel --streams 8 --iterations 1000 --output /tmp; cat /tmp/benchmark-raw.csv ;;
+  esac
+else
 ASAN_OPTIONS=detect_leaks=0 strace -X raw -e trace=openat,ioctl,close -o /tmp/trace /bin/test_kernel_control smoke
 sed -n '/mini_accel/,/close(/p' /tmp/trace | sed -E 's/0x[[:xdigit:]]{9,}/<addr>/g'
 /bin/test_kernel_control
@@ -36,6 +43,7 @@ fi
 if test -x /bin/test_kernel_async; then
   /bin/test_kernel_async
 fi
+fi
 rmmod mini_accel
 for path in /dev/mini_accel /sys/class/mini_accel /sys/module/mini_accel; do
   if test -e "$path"; then echo "Residual $path"; exit 1; fi
@@ -48,6 +56,12 @@ grep -q 'mini_accel: loaded' /tmp/log
 grep -q 'mini_accel: unloaded, live_contexts=0' /tmp/log
 if grep -Ei 'BUG:|Oops:|WARNING:|KASAN:|kernel panic|general protection fault' /tmp/log; then
   exit 1
+fi
+grep -q "mini_accel: buffers=0 maps=0 bytes=0$" /tmp/log
+if test -f /week6; then
+  grep -q "mini_accel: active=0 " /tmp/log
+  echo "WEEK6 $(cat /week6) PASS"
+  exit 0
 fi
 echo "WEEK3 PASS"
 if test -f /week5-control; then
@@ -76,6 +90,7 @@ if test -x /bin/test_kernel_async; then
     exit 1
   fi
   test "$(grep -c 'mini_accel: unloaded, live_contexts=0' /tmp/log)" = 101
+  test "$(grep -c 'mini_accel: buffers=0 maps=0 bytes=0$' /tmp/log)" = 101
   test "$(grep -c 'mini_accel: active=0 ' /tmp/log)" = 101
   echo "PASS 100 extra load/unload cycles, no residual nodes or active jobs"
   echo "WEEK4 PASS"

@@ -115,9 +115,13 @@ class Driver final : public internal::KernelDriverBackend {
   }
   int WaitReadable(int fd, int wake, int timeout) override {
     polling.Signal();
+    if (mode_ == Mode::kEarly && !std::exchange(poll_interrupted, true))
+      return EINTR;
     return KernelDriverBackend::WaitReadable(fd, wake, timeout);
   }
   int ReadRecords(int fd, Batch* records, size_t* count) override {
+    if (mode_ == Mode::kEarly && !std::exchange(read_interrupted, true))
+      return EINTR;
     auto n = read(fd, records->data(), sizeof(*records));
     if (n < 0) return errno;
     CHECK(n > 0 && n % sizeof(Record) == 0);
@@ -157,6 +161,7 @@ class Driver final : public internal::KernelDriverBackend {
   }
   const Mode mode_;
   int writer_ = -1;
+  bool poll_interrupted = false, read_interrupted = false;
   uint32_t contexts_ = 0;
 };
 
@@ -182,6 +187,18 @@ void Early() {
   CHECK(f.driver->reaps == 1 && internal::acknowledgmentsForTest(*ctx) == 1);
   CHECK(f.runtime.shutdown().ok());
 
+  Driver duplicate(Mode::kUnknown);
+  CHECK(duplicate.initialize().ok());
+  auto handle = Get(duplicate.createContext({}));
+  uint64_t id{};
+  CHECK(duplicate.submit(handle, {}, &id).ok());
+  std::vector<internal::BackendCompletion> first;
+  CHECK(duplicate.pollCompletions(first, 1000).ok() && first.size() == 1);
+  duplicate.Emit(handle, 1, 101);
+  CHECK(duplicate.pollCompletions(first, 1000).code == StatusCode::IoError);
+  CHECK(first.size() == 1 && duplicate.reaps == 0);
+  CHECK(duplicate.acknowledgeCompletion(id).ok() && duplicate.reaps == 1);
+  CHECK(duplicate.destroyContext(handle).ok());
   Driver orphan(Mode::kUnknown);
   CHECK(orphan.initialize().ok());
   orphan.Emit(42, 1, 100);

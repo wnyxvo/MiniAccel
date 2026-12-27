@@ -12,3 +12,7 @@
 M3 修改 kernel backend、替身与示例，Runtime §8/10，RT-01～13，关注关闭重试和 fd。
 M4 修改 VM 入口与压力测试，Scheduler §6–9，ST-001～012，关注准入顺序与回收。
 M5 增加 benchmarks 与内部时间读取，Test §8–10，BM-01/02/06，先测扫描再决定，关注锁序与时钟域。
+
+- 基线 25/25，示例成功。远端 main 一致。7.0.0-44-generic W=1 及 Week4 PASS，100 次额外装卸。缓存 build/week3-vm/pkg/usr 的 QEMU 可运行。
+- M3 在 ioctl 前 reserve，避免接受后分配失败。畸形回复触发 FREE。模拟故障加入后 Debug 25/25。M4 独立压力客体已启动，待取完整退出码。VM 标签只在客体执行。
+- M3 补上析构后 orphan 映射的重试，Debug 25/25，无驱动示例 exit 1。M4 新增 EINTR 和重复记录，四组 routing 各 50 次通过。首次 VM-ASan 编译时接口在变化导致旧对象链接失败，需重建。
