@@ -50,9 +50,11 @@ if [[ $type == Debug ]]; then
     grep -q ": routing_$name$" "$out/list.log"
   done
 fi
-if ! run suite "${ct[@]}" --output-junit "$out/all.xml"; then
+suite_rc=0
+run suite "${ct[@]}" --output-junit "$out/all.xml" || suite_rc=$?
+if ((suite_rc)); then
   if [[ $1 != tsan ]] || ! grep -Eq 'unexpected memory mapping|incompatible memory layout' "$out/suite.log"; then
-    exit 1
+    exit "$suite_rc"
   fi
   run retry setarch "$(uname -m)" -R "${ct[@]}" --output-junit "$out/retry.xml"
 fi
