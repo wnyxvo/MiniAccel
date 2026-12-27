@@ -21,6 +21,22 @@ class FakeDriver final : public KernelDriverBackend {
  public:
   FakeDriver() : KernelDriverBackend("/dev/null") {}
   int OpenDevice() override { return eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC); }
+  alignas(64) char memory[64];
+  int frees = 0;
+  int Allocate(int, Allocation& b) override {
+    b.handle = 9;
+    b.offset = error == EPROTO ? 1 : 65536;
+    return error == EPROTO ? 0 : error;
+  }
+  int Free(int, const Allocation&) override {
+    ++frees;
+    return error == EPROTO ? 0 : error;
+  }
+  int Map(int, Allocation& b) override {
+    b.address = memory;
+    return error;
+  }
+  int Unmap(const Allocation&) override { return error; }
   Query reply{1, 64, 16, 256, 3};
   int error = 0;
   int queries = 0;
@@ -101,7 +117,41 @@ void Discovery() {
             StatusCode::Unsupported &&
         id == 777);
   CHECK(driver.allocateBuffer(1, 64, 64).status().code ==
+        StatusCode::InvalidHandle);
+  CHECK(driver.createContext({256, 4}).ok());
+  driver.error = ENOTTY;
+  CHECK(driver.allocateBuffer(41, 64, 64).status().code ==
         StatusCode::Unsupported);
+  driver.error = ENOSPC;
+  CHECK(driver.allocateBuffer(41, 64, 64).status().code ==
+        StatusCode::OutOfMemory);
+  driver.error = EPROTO;
+  CHECK(!driver.allocateBuffer(41, 64, 64).ok() && driver.frees == 1);
+  driver.error = 0;
+  CHECK(driver.allocateBuffer(41, 64, 64).ok());
+  driver.error = EIO;
+  CHECK(!driver.mapBuffer(9).ok());
+  driver.error = 0;
+  CHECK(driver.mapBuffer(9).value() == driver.memory);
+  CHECK(driver.mapBuffer(9).value() == driver.memory);
+  driver.error = EIO;
+  CHECK(driver.unmapBuffer(9).ok());
+  CHECK(!driver.unmapBuffer(9).ok());
+  CHECK(driver.releaseBuffer(9).code == StatusCode::Busy);
+  driver.error = 0;
+  CHECK(driver.unmapBuffer(9).ok());
+  driver.error = EIO;
+  CHECK(!driver.releaseBuffer(9).ok());
+  driver.error = 0;
+  CHECK(driver.releaseBuffer(9).ok());
+  CHECK(!driver.releaseBuffer(9).ok());
+  CHECK(driver.allocateBuffer(41, 64, 64).ok());
+  CHECK(driver.mapBuffer(9).ok());
+  driver.error = EIO;
+  driver.abandonBuffer(9, 1);
+  CHECK(driver.prepareShutdown().code == StatusCode::IoError);
+  driver.error = 0;
+  CHECK(driver.destroyContext(41).ok());
   std::vector<BackendCompletion> out;
   CHECK(driver.pollCompletions(out, 1).code == StatusCode::Timeout &&
         out.empty());

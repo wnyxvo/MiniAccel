@@ -66,6 +66,11 @@ class IBackend {
   virtual Status destroyContext(BackendContextHandle) = 0;
   virtual Result<BackendBuffer> allocateBuffer(BackendContextHandle, size_t,
                                                size_t) = 0;
+  // Called only when the last Runtime owner has gone away.
+  virtual void abandonBuffer(BackendBufferHandle handle, size_t maps) {
+    while (maps--) (void)unmapBuffer(handle);
+    (void)releaseBuffer(handle);
+  }
   virtual Status releaseBuffer(BackendBufferHandle) = 0;
   virtual Result<void*> mapBuffer(BackendBufferHandle) = 0;
   virtual Status unmapBuffer(BackendBufferHandle) = 0;

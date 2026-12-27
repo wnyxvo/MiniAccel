@@ -55,6 +55,12 @@ void Control() {
   for (auto op : {Opcode::Fill, Opcode::Copy, Opcode::VectorAdd}) {
     Command cmd{};
     cmd.opcode = op;
+    cmd.bytes = 64;
+    for (int i = 0; i < (op == Opcode::Fill   ? 1
+                         : op == Opcode::Copy ? 2
+                                              : 3);
+         ++i)
+      cmd.buffers.push_back(Get(b->allocateBuffer(64)));
     CHECK(stream->submit(cmd).status().code == StatusCode::Unsupported);
   }
   auto event = Get(b->createEvent());
@@ -66,8 +72,14 @@ void Control() {
   CHECK(stream->submit(invalid).status().code == StatusCode::InvalidArgument);
   CHECK(event->record(*stream).ok());
   CHECK(Get(event->wait(5000)).state == miniaccel::TaskState::Completed);
-  CHECK(b->allocateBuffer(64).status().code == StatusCode::Unsupported);
+  auto buf = Get(b->allocateBuffer(65));
+  auto addr = Get(buf->map());
+  CHECK(addr == Get(buf->map()) && uintptr_t(addr) % 64 == 0);
+  CHECK(buf->unmap().ok());
   CHECK(stream->synchronize(0).ok());
+  CHECK(b->close().code == StatusCode::Busy);
+  CHECK(buf->map().status().code == StatusCode::Closed);
+  CHECK(buf->unmap().ok());
   CHECK(b->close().ok() && b->close().ok());
   CHECK(stream->submit({}).status().code == StatusCode::Closed);
   CHECK(c->close().ok());

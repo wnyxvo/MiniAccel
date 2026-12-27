@@ -831,9 +831,7 @@ BufferState::~BufferState() noexcept {
     ++context->operations;
   }
   // 锁外补齐所有未释放的 unmap 与 releaseBuffer
-  for (size_t i = 0; i < old_maps; ++i)
-    (void)device.backend->unmapBuffer(old_handle);
-  (void)device.backend->releaseBuffer(old_handle);
+  device.backend->abandonBuffer(old_handle, old_maps);
   {
     std::lock_guard<std::mutex> lock(device.mutex);
     --context->operations;
