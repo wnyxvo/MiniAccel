@@ -51,6 +51,7 @@ static int ma_open(struct inode *inode, struct file *file)
 	mutex_init(&client->submit_lock);
 	init_waitqueue_head(&client->readable);
 	mutex_init(&client->lock);
+	INIT_LIST_HEAD(&client->buffers);
 	xa_init(&client->contexts);
 	file->private_data = client;
 	return 0;
@@ -67,6 +68,7 @@ static int ma_release(struct inode *inode, struct file *file)
 	client->closing = true;
 	mutex_unlock(&client->lock);
 	wake_up_interruptible(&client->readable);
+	ma_drop_buffers(client);
 	xa_for_each(&client->contexts, index, ctx) {
 		xa_erase(&client->contexts, index);
 		ma_drop_jobs(client, ctx);
@@ -161,7 +163,7 @@ static long ma_destroy(struct ma_client *client, void __user *arg)
 		mutex_unlock(&client->lock);
 		return -ENOENT;
 	}
-	if (ctx->inflight) {
+	if (ctx->inflight || ctx->buffers) {
 		mutex_unlock(&client->lock);
 		return -EBUSY;
 	}
@@ -184,6 +186,9 @@ static long ma_ioctl(struct file *file, unsigned int cmd, unsigned long addr)
 		return ma_create(file->private_data, arg);
 	case MA_IOCTL_DESTROY_CONTEXT:
 		return ma_destroy(file->private_data, arg);
+	case MA_IOCTL_ALLOC_BUFFER:
+	case MA_IOCTL_FREE_BUFFER:
+		return ma_buffer_ioctl(file->private_data, cmd, arg);
 	default:
 		return ma_job_ioctl(file->private_data, cmd, arg);
 	}
@@ -193,6 +198,7 @@ static const struct file_operations ma_fops = {
 	.owner = THIS_MODULE,
 	.open = ma_open,
 	.release = ma_release,
+	.mmap = ma_mmap,
 	.read = ma_read,
 	.poll = ma_poll,
 	.unlocked_ioctl = ma_ioctl,
@@ -252,6 +258,7 @@ static void __exit ma_exit(void)
 	class_destroy(ma_class);
 	cdev_del(&ma_cdev);
 	unregister_chrdev_region(ma_dev, 1);
+	ma_buffer_report();
 	pr_info(MA_NAME ": unloaded, live_contexts=%u\n", ma_live);
 }
 

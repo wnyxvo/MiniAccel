@@ -21,6 +21,9 @@ struct ma_client {
 	struct mutex read_lock;
 	struct mutex lock;
 	struct xarray contexts;
+	struct list_head buffers;
+	unsigned int count;
+	size_t bytes;
 	bool closing;
 	wait_queue_head_t readable;
 	struct ma_completion_record *fifo;
@@ -34,8 +37,13 @@ struct ma_context {
 	struct xarray jobs;
 	unsigned long last_sequence;
 	unsigned int inflight;
+	unsigned int buffers;
 };
 
+long ma_buffer_ioctl(struct ma_client *c, unsigned int cmd, void __user *arg);
+int ma_mmap(struct file *file, struct vm_area_struct *vma);
+void ma_drop_buffers(struct ma_client *c);
+void ma_buffer_report(void);
 int ma_jobs_init(void);
 void ma_jobs_exit(void);
 void ma_drop_jobs(struct ma_client *client, struct ma_context *ctx);
