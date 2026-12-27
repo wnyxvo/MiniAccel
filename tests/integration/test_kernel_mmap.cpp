@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
 #include <thread>
 #include <vector>
 
@@ -46,12 +47,56 @@ char* map(int fd, ma_buffer_alloc b, size_t len = page,
   return static_cast<char*>(
       mmap(nullptr, len, PROT_READ | PROT_WRITE, flags, fd, b.mmap_offset));
 }
+void arrive(std::atomic<int>& gate, int expected) {
+  ++gate;
+  auto end = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  while (gate != expected) {
+    CHECK(std::chrono::steady_clock::now() < end);
+    std::this_thread::yield();
+  }
+}
+void quotaRace(int fd, unsigned ctx) {
+  std::vector<ma_buffer_alloc> held;
+  for (int i = 0; i < 60; i++) held.push_back(alloc(fd, ctx, 1));
+  std::thread threads[8];
+  ma_buffer_alloc results[8]{};
+  std::atomic<int> gate{};
+  for (auto& r : results) {
+    auto i = &r - results;
+    threads[i] = std::thread([&, i] {
+      arrive(gate, 8);
+      ma_buffer_alloc req{ctx, 0, 1, 0, {}};
+      if (!ioctl(fd, MA_IOCTL_ALLOC_BUFFER, &req))
+        results[i] = req;
+      else
+        CHECK(errno == ENOSPC);
+    });
+  }
+  for (auto& t : threads) t.join();
+  for (auto r : results)
+    if (r.buffer_handle) held.push_back(r);
+  CHECK(held.size() == 64);
+  alloc(fd, ctx, 1, ENOSPC);
+  for (auto b : held) drop(fd, b);
+}
 }  // namespace
 int main() {
   int fd = openDevice(), other = openDevice(), copy = dup(fd);
   auto ctx = create(fd), foreign = create(other);
   auto a = alloc(fd, ctx, 3 * page), b = alloc(other, foreign, 1);
   CHECK(a.buffer_handle != b.buffer_handle && a.mmap_offset != b.mmap_offset);
+  destroy(fd, ctx, EBUSY);
+  auto sibling = create(fd);
+  auto misplaced = a;
+  misplaced.context_handle = sibling;
+  drop(fd, misplaced, ENOENT);
+  destroy(fd, sibling);
+  CHECK(map(fd, a, 0) == MAP_FAILED && errno == EINVAL);
+  auto unaligned = a;
+  ++unaligned.mmap_offset;
+  CHECK(map(fd, unaligned) == MAP_FAILED && errno == EINVAL);
+  CHECK(ioctl(fd, MA_IOCTL_ALLOC_BUFFER ^ (1u << _IOC_SIZESHIFT), &a) == -1 &&
+        errno == ENOTTY);
   alloc(other, ctx, 1, ENOENT);
   drop(other, a, ENOENT);
   CHECK(map(other, a) == MAP_FAILED && map(fd, b) == MAP_FAILED);
@@ -101,6 +146,7 @@ int main() {
   std::cout << "KT-003..007/010/012 shared split fork stale close PASS"
             << std::endl;
   ctx = create(fd);
+  quotaRace(fd, ctx);
   alloc(fd, ctx, 0, EINVAL);
   alloc(fd, ctx, limit + 1, EINVAL);
   alloc(fd, ctx, UINT64_MAX, EINVAL);
@@ -123,8 +169,7 @@ int main() {
     auto r = alloc(fd, ctx, 1);
     std::atomic<int> gate{};
     std::thread t([&] {
-      ++gate;
-      while (gate != 2) std::this_thread::yield();
+      arrive(gate, 2);
       auto p = map(fd, r);
       if (p == MAP_FAILED) {
         CHECK(errno == ENOENT);
@@ -133,8 +178,7 @@ int main() {
         CHECK(!munmap(p, page));
       }
     });
-    ++gate;
-    while (gate != 2) std::this_thread::yield();
+    arrive(gate, 2);
     drop(fd, r);
     t.join();
   }
@@ -152,5 +196,14 @@ int main() {
     destroy(fd, ctx);
   }
   CHECK(!close(copy) && !close(fd));
+  pid = fork();
+  CHECK(pid >= 0);
+  if (!pid) {
+    int tmp = openDevice();
+    auto orphan = alloc(tmp, create(tmp), page);
+    CHECK(map(tmp, orphan) != MAP_FAILED);
+    _exit(0);
+  }
+  CHECK(waitpid(pid, &status, 0) == pid && status == 0);
   std::cout << "quota race PASS contexts=1000 buffers=10000" << std::endl;
 }

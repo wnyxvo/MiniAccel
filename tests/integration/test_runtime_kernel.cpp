@@ -70,6 +70,9 @@ void Control() {
   invalid.opcode = Opcode::Delay;
   invalid.delay_ms = 1001;
   CHECK(stream->submit(invalid).status().code == StatusCode::InvalidArgument);
+  auto first_nop = Get(stream->submit({}));
+  CHECK(first_nop->token().sequence == 1);
+  CHECK(Get(first_nop->wait(5000)).state == miniaccel::TaskState::Completed);
   CHECK(event->record(*stream).ok());
   CHECK(Get(event->wait(5000)).state == miniaccel::TaskState::Completed);
   auto buf = Get(b->allocateBuffer(65));
