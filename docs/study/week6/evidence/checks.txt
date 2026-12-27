@@ -1,0 +1,125 @@
+debug all.xml: pass=27 skipped=[]
+routing_early pass=50
+routing_reverse pass=50
+routing_pressure pass=50
+routing_reap pass=50
+release all.xml: pass=20 skipped=['runtime_lifetime', 'runtime_failure']
+asan all.xml: pass=27 skipped=[]
+tsan retry.xml: pass=27 skipped=[]
+
+results/2026-12-27/8c43f2586bde7eeb2f49a258dd7344a65bf53509/final/vm/1798386118720828567/1.log exit=0
+PASS command, pointer, reserved, limits, invalid and duplicate handle
+PASS fork independent open, dup shared ownership
+PASS competing destroy, 1000 create/destroy, 100 open/close
+PASS copyout rollback, global quota, final close and refill
+PASS poll/read FIFO ids=1,2,3 completed_ns=16035786396 repeated WAIT, REAP and destroy
+PASS bad inputs, rollback, invalid ID, foreign context and process isolation
+PASS EINTR read, poll, WAIT then blocking read and WAIT retry
+PASS 4 threads x 250, FIFO 1024 full + wrap, 1025 ordered records
+PASS device capacity 256 across clients, no sequence consumed
+PASS close during RUNNING with 15 queued jobs
+PASS unload and registration cleanup
+[   19.018476] mini_accel: active=0 canceled=15
+[   19.041647] mini_accel: buffers=0 maps=0 bytes=0
+[   19.041844] mini_accel: unloaded, live_contexts=0
+WEEK3 PASS
+PASS 100 extra load/unload cycles, no residual nodes or active jobs
+WEEK4 PASS
+
+results/2026-12-27/82631ee8fd64b0d954b3fc1de541ae006fbdc702/final/guest/1798387785434398631/2.log exit=0
+DELAY completed=77924 seconds=1800.12
+PASS unload and registration cleanup
+[ 1888.841908] mini_accel: active=0 canceled=0
+[ 1888.862931] mini_accel: buffers=0 maps=0 bytes=0
+[ 1888.862931] mini_accel: unloaded, live_contexts=0
+WEEK6 stress PASS
+groups=19 completed=4736 queue_full_retries=50259
+HWM kB 5168 at 1000, 5172 from 2000 through 77000
+
+results/2026-12-27/82631ee8fd64b0d954b3fc1de541ae006fbdc702/final/guest/1798387785434398631/3.log exit=0
+PASS command, pointer, reserved, limits, invalid and duplicate handle
+PASS fork independent open, dup shared ownership
+PASS competing destroy, 1000 create/destroy, 100 open/close
+PASS copyout rollback, global quota, final close and refill
+PASS context validation, rollback, EINVAL, ENOENT, EBUSY retry
+PASS discovery, ABI, capacity, capability mask, fd lifetime and shutdown
+PASS kernel backend real QUERY CREATE DESTROY and fd cleanup
+PASS dual-device control, synchronous rejection, Busy retry and reopen
+PASS early read before both publications, unknown completion fault
+PASS two contexts sequence=1, B then A, distinct IDs and timestamps
+PASS remove older of colliding backend IDs first
+PASS EAGAIN twice, stable token, one pending slot, continuous IDs
+PASS shutdown retry after dropping Context and Stream
+PASS terminal before REAP, EBUSY query, persistent EIO/ENOENT, close retry
+PASS dual context sequence=1, DELAY timeout, NOP, Event barrier
+PASS 10000 REAP acknowledgments
+PASS shutdown drains accepted DELAY, cancels waiting NOP
+PASS 10000 NOP on 8 streams, continuous tokens and terminal results
+PASS unload and registration cleanup
+[   54.922191] mini_accel: active=0 canceled=0
+[   54.949496] mini_accel: buffers=0 maps=0 bytes=0
+[   54.949684] mini_accel: unloaded, live_contexts=0
+WEEK3 PASS
+WEEK5 CONTROL PASS
+WEEK5 ASYNC PASS
+
+results/2026-12-27/82631ee8fd64b0d954b3fc1de541ae006fbdc702/final/guest/1798387785434398631/4.log exit=0
+KT-003..007/010/012 shared split fork stale close PASS
+quota race PASS contexts=1000 buffers=10000
+Kernel DELAY -> Event -> NOP, application verified 4097 bytes, Busy -> unmap -> close PASS
+PASS dual-device control, synchronous rejection, Busy retry and reopen
+DELAY completed=1000 seconds=19.887
+PASS unload and registration cleanup
+[   93.066603] mini_accel: active=0 canceled=0
+[   93.095341] mini_accel: buffers=0 maps=0 bytes=0
+[   93.095968] mini_accel: unloaded, live_contexts=0
+WEEK6 functional PASS
+groups=19 completed=4736 queue_full_retries=41497
+
+results/2026-12-27/82631ee8fd64b0d954b3fc1de541ae006fbdc702/final/guest/1798387785434398631/5.log exit=0
+KT-003..007/010/012 shared split fork stale close PASS
+quota race PASS contexts=1000 buffers=10000
+Kernel DELAY -> Event -> NOP, application verified 4097 bytes, Busy -> unmap -> close PASS
+PASS dual-device control, synchronous rejection, Busy retry and reopen
+DELAY completed=1000 seconds=27.7686
+PASS unload and registration cleanup
+[  212.336484] mini_accel: active=0 canceled=0
+[  212.374699] mini_accel: buffers=0 maps=0 bytes=0
+[  212.374860] mini_accel: unloaded, live_contexts=0
+WEEK6 functional PASS
+groups=19 completed=4736 queue_full_retries=49499
+
+results/2026-12-27/82631ee8fd64b0d954b3fc1de541ae006fbdc702/final/perf/1798387351656283040/2.log exit=0
+run=1 completed=1000 rejected_queue_full=0 failed=0 canceled=0
+run=2 completed=1000 rejected_queue_full=0 failed=0 canceled=0
+run=3 completed=1000 rejected_queue_full=0 failed=0 canceled=0
+run=4 completed=1000 rejected_queue_full=0 failed=0 canceled=0
+run=5 completed=1000 rejected_queue_full=0 failed=0 canceled=0
+PASS unload and registration cleanup
+[   39.193722] mini_accel: active=0 canceled=0
+[   39.210825] mini_accel: buffers=0 maps=0 bytes=0
+[   39.211009] mini_accel: unloaded, live_contexts=0
+WEEK6 bench PASS
+
+results/2026-12-27/b0a658729f6c67738291cf32d01c835e2480ef3f/baseline/A/1798385411778676586/2.log
+scheduler_visits=21588 scheduler_ns=20277518 completion_visits=10200 completion_ns=13071166 retries=0
+scheduler_visits=17080 scheduler_ns=12978157 completion_visits=168076 completion_ns=21790687 retries=103
+scheduler_visits=14661 scheduler_ns=11589585 completion_visits=330892 completion_ns=38249399 retries=266
+
+results/2026-12-27/15a4ac14ebd83f574fc4e17012d2c7c47456972f/candidate/B/1798385710866013852/2.log
+scheduler_visits=21619 scheduler_ns=19937263 completion_visits=10200 completion_ns=14708407 retries=0
+scheduler_visits=14582 scheduler_ns=12661314 completion_visits=10200 completion_ns=6963040 retries=278
+scheduler_visits=12438 scheduler_ns=10992147 completion_visits=10200 completion_ns=7074584 retries=404
+
+results/2026-12-27/d597a3ca6a9cc8a555d81a161a0da40229e8c459/baseline/batch/1798386871098422877/1.log
+batches=10200 records=10200 largest=1
+scheduler_visits=21279 scheduler_ns=21446149 completion_visits=10200 completion_ns=11588286 retries=0
+batches=788 records=10200 largest=32
+scheduler_visits=14513 scheduler_ns=11627650 completion_visits=168076 completion_ns=22019677 retries=463
+batches=753 records=10200 largest=43
+scheduler_visits=11850 scheduler_ns=11843165 completion_visits=330892 completion_ns=43795073 retries=553
+
+results/2026-12-27/2267c23726bd669ce685bc86450784b61e18cf2f/candidate/B2-fixed/1798386976416312920/2.log
+scheduler_visits=21784 scheduler_ns=24011883 completion_visits=10200 completion_ns=13996977 retries=0
+scheduler_visits=15115 scheduler_ns=11109970 completion_visits=168076 completion_ns=21682287 retries=259
+scheduler_visits=11906 scheduler_ns=11501883 completion_visits=330892 completion_ns=38293530 retries=408
