@@ -1,7 +1,6 @@
 #include "miniaccel/runtime.hpp"
 
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -107,9 +106,6 @@ struct Node {
  * @brief Stream 的内部状态（FIFO 异步命令队列）
  */
 struct StreamState {
-  // Each Stream has at most one Submitted head. The chain link exists
-  // before submit, so installing an accepted ID never allocates.
-  std::weak_ptr<StreamState> next_route;
   std::shared_ptr<ContextState> context;  ///< 强引用所属 Context
   std::deque<std::shared_ptr<Node>>
       queue;  ///< 未完成节点的 FIFO 队列（调度器只推进队首节点）
@@ -187,9 +183,6 @@ struct DeviceState {
   // 串行化“提交后端 -> 发布 backend_id”短窗口与完成事件消费，防止任务完成先于
   // ID 写入
   std::mutex routing_mutex;
-  // Both production backends have 1024 completion slots. CPU can also
-  // have a drained batch awaiting dispatch. Collisions share a bucket.
-  std::array<std::weak_ptr<StreamState>, 1024> routes;
   std::mutex stop_mutex;  ///< 保证 stop() 并发调用的幂等性
   std::vector<std::weak_ptr<ContextState>>
       contexts;  ///< 已注册的 Context 弱引用列表
@@ -653,9 +646,6 @@ void DeviceState::schedulerLoop() {
 
     lock.lock();
     if (status.ok()) {
-      auto& bucket = routes[backend_id % routes.size()];
-      selected->next_route = std::move(bucket);
-      bucket = selected;
       node->backend_id = backend_id;
       node->phase = Node::Phase::Submitted;
       node->record->markBackendSubmit(submitted_ns);
@@ -721,22 +711,19 @@ void DeviceState::completionLoop() {
 #ifdef MINIACCEL_SCAN_STATS
         const auto scan_start = steadyNowNs();
 #endif
-        auto& bucket = routes[completion.id % routes.size()];
-        std::shared_ptr<StreamState> previous;
-        for (auto stream = bucket.lock(); stream;
-             stream = stream->next_route.lock()) {
+        for (const auto& weak : streams) {
 #ifdef MINIACCEL_SCAN_STATS
           ++completion_visits;
 #endif
-          if (stream->queue.empty()) break;
-          const auto& candidate = stream->queue.front();
-          if (candidate->phase != Node::Phase::Submitted) break;
-          if (candidate->backend_id == completion.id) {
-            node = candidate;
+          auto stream = weak.lock();
+          if (!stream || stream->queue.empty()) continue;
+          auto candidate = stream->queue.front();
+          if (candidate->phase == Node::Phase::Submitted &&
+              candidate->backend_id == completion.id) {
             found = std::move(stream);
+            node = std::move(candidate);
             break;
           }
-          previous = stream;
         }
 #ifdef MINIACCEL_SCAN_STATS
         completion_ns += steadyNowNs() - scan_start;
@@ -749,8 +736,6 @@ void DeviceState::completionLoop() {
           changed.notify_all();
           continue;
         }
-        auto& link = previous ? previous->next_route : bucket;
-        link = std::move(found->next_route);
         if (info.backend == BackendKind::Kernel) {
           confirming = found->context;
           ++confirming->operations;
