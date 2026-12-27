@@ -23,5 +23,8 @@ bash scripts/run_week3_vm.sh
 if [[ $2 == bench ]]; then
   sed -n '/^BEGIN_CSV$/,/^END_CSV$/p' "$VM_ARCHIVE/serial.log" |
     sed '1d;$d' | base64 -d | gzip -dc >"$VM_ARCHIVE/benchmark-raw.csv"
+  sed -n '/^BEGIN_BUFFER$/,/^END_BUFFER$/p' "$VM_ARCHIVE/serial.log" |
+    sed '1d;$d' | base64 -d | gzip -dc >"$VM_ARCHIVE/buffer-raw.csv"
+  python3 -B benchmarks/buffers.py "$VM_ARCHIVE"
   python3 benchmarks/summary.py "$VM_ARCHIVE"
 fi

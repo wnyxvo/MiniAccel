@@ -461,6 +461,38 @@ void FastCompletions() {
   }
   CHECK(context->close().ok());
 }
+// A re-recorded Event may point back to a different Stream, but every
+// concrete edge must refer to an earlier generation.
+void LargeDag() {
+  Runtime runtime;
+  CHECK(runtime.initialize().ok());
+  auto device = Get(runtime.openDevice(BackendKind::Cpu));
+  auto ctx = Get(device->createContext({4096, 16}));
+  std::vector<std::shared_ptr<miniaccel::Stream>> streams;
+  for (int i = 0; i < 8; i++) streams.push_back(Get(ctx->createStream()));
+  auto event = Get(ctx->createEvent());
+  std::vector<std::shared_ptr<miniaccel::Task>> tasks;
+  for (unsigned i = 0; i < 1024; ++i) {
+    auto& current = streams[i % 8];
+    if (i) CHECK(current->waitEvent(*event).ok());
+    auto task = Get(current->submit({}));
+    CHECK(task->token().sequence == 3 * i + 1);
+    tasks.push_back(task);
+    CHECK(event->record(*current).ok());
+  }
+  CHECK(ctx->synchronize(30000).ok());
+  uint64_t previous = 0;
+  for (auto& task : tasks) {
+    CHECK(Get(task->wait(0)).state == TaskState::Completed);
+#ifndef NDEBUG
+    auto times = miniaccel::internal::taskTimesForTest(*task);
+    CHECK(times.backend_submit_ns >= previous);
+    previous = times.terminal_ns;
+#endif
+  }
+  (void)previous;
+  CHECK(runtime.shutdown().ok());
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -481,6 +513,8 @@ int main(int argc, char** argv) {
   else if (name == "lifetime" || name == "failure")
     return 77;  // Fault controls are deliberately absent from release builds.
 #endif
+  else if (name == "dag")
+    LargeDag();
   else if (name == "stress")
     Stress();
   else if (name == "fast")

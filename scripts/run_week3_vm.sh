@@ -39,8 +39,8 @@ fi
 if [[ -n ${WEEK6_MODE:-} ]]; then
   case $WEEK6_MODE in
     stress) bins+=("$WEEK6_BUILD/test_kernel_stress") ;;
-    functional) bins+=("$WEEK6_BUILD/test_kernel_mmap" "$WEEK6_BUILD/kernel_buffer" "$WEEK6_BUILD/test_runtime_kernel") ;;
-    bench) bins+=("$WEEK6_BUILD/miniaccel_bench") ;;
+    functional) bins+=("$WEEK6_BUILD/test_kernel_stress" "$WEEK6_BUILD/test_kernel_mmap" "$WEEK6_BUILD/kernel_buffer" "$WEEK6_BUILD/test_runtime_kernel") ;;
+    bench) bins+=("$WEEK6_BUILD/miniaccel_bench" "$WEEK6_BUILD/miniaccel_buffer_bench") ;;
   esac
   echo "$WEEK6_MODE" > "$root/week6"
   pass="WEEK6 $WEEK6_MODE PASS"

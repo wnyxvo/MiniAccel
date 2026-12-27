@@ -21,9 +21,14 @@ export UBSAN_OPTIONS=halt_on_error=1
 if test -f /week6; then
   case $(cat /week6) in
     stress) test_kernel_stress ;;
-    functional) test_kernel_mmap; kernel_buffer; test_runtime_kernel control ;;
+    functional) test_kernel_mmap; kernel_buffer; test_runtime_kernel control; test_kernel_stress matrix ;;
     bench)
       miniaccel_bench --backend kernel --streams 8 --iterations 1000 --output /tmp
+      miniaccel_buffer_bench kernel > /tmp/buffer-raw.csv
+      gzip /tmp/buffer-raw.csv
+      echo BEGIN_BUFFER
+      base64 /tmp/buffer-raw.csv.gz
+      echo END_BUFFER
       gzip /tmp/benchmark-raw.csv
       echo BEGIN_CSV
       base64 /tmp/benchmark-raw.csv.gz

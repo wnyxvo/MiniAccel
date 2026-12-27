@@ -74,6 +74,8 @@ class Driver final : public internal::KernelDriverBackend {
     shutdown();
     if (writer_ >= 0) close(writer_);
   }
+  // In a second reverse-order trial force IDs 1 and 1025 into one bucket.
+  std::atomic<bool> collide{false};
   Gate polling, consumed, resolved, submitted, third, allow_third, reaping,
       allow_reap;
   std::atomic<int> attempts{0}, reaps{0}, checks{0}, destroyed{0};
@@ -96,6 +98,7 @@ class Driver final : public internal::KernelDriverBackend {
       CHECK(*id == 0);
       return status;
     }
+    if (collide && *id == 2) *id = 1025;
     ids[handle] = *id;
     if (mode_ == Mode::kEarly) resolved.Wait();
     if (mode_ != Mode::kReverse || (ids[1] && ids[2])) submitted.Signal();
@@ -105,8 +108,17 @@ class Driver final : public internal::KernelDriverBackend {
   Status pollCompletions(std::vector<internal::BackendCompletion>& out,
                          int timeout) override {
     auto status = KernelDriverBackend::pollCompletions(out, timeout);
-    if (status.ok()) resolved.Signal();
+    if (status.ok()) {
+      for (auto& c : out)
+        if (collide && c.id == 2) c.id = 1025;
+      resolved.Signal();
+    }
     return status;
+  }
+
+  Status acknowledgeCompletion(uint64_t id) override {
+    return KernelDriverBackend::acknowledgeCompletion(
+        collide && id == 1025 ? 2 : id);
   }
 
  private:
@@ -278,6 +290,28 @@ void Reverse() {
                "timestamps\n";
 }
 
+void Collision() {
+  Fixture f(Mode::kReverse);
+  f.driver->collide = true;
+  auto a = Get(f.device->createContext());
+  auto b = Get(f.device->createContext());
+  auto sa = Get(a->createStream()), sb = Get(b->createStream());
+  auto first = Get(sa->submit({})), second = Get(sb->submit({}));
+  f.driver->submitted.Wait();
+  uint32_t old = f.driver->ids[1] == 1 ? 1 : 2;
+  CHECK(f.driver->ids[old] == 1 && f.driver->ids[3 - old] == 1025);
+  f.driver->Emit(old, 1, 200);
+  CHECK(Get((old == 1 ? first : second)->wait(5000)).state ==
+        TaskState::Completed);
+  CHECK((old == 1 ? second : first)->wait(0).status().code ==
+        StatusCode::Timeout);
+  f.driver->Emit(3 - old, 1, 300);
+  CHECK(Get((old == 1 ? second : first)->wait(5000)).state ==
+        TaskState::Completed);
+  CHECK(f.runtime.shutdown().ok() && f.driver->reaps == 2);
+  std::cout << "PASS remove older of colliding backend IDs first\n";
+}
+
 void Pressure() {
   Fixture f(Mode::kPressure);
   auto ctx = Get(f.device->createContext({1, 1}));
@@ -411,9 +445,10 @@ int main(int argc, char** argv) {
     BufferRace();
   else if (mode == "early")
     Early();
-  else if (mode == "reverse")
+  else if (mode == "reverse") {
     Reverse();
-  else if (mode == "pressure")
+    Collision();
+  } else if (mode == "pressure")
     Pressure();
   else if (mode == "reap")
     ReapFailure();
