@@ -705,6 +705,7 @@ void DeviceState::completionLoop() {
       std::vector<std::shared_ptr<Buffer>> release;
       // 严格遵守锁序：先 routing_mutex，再 device.mutex
       std::shared_ptr<ContextState> confirming;
+      BackendTaskId confirming_id{};
       {
         std::lock_guard<std::mutex> route_lock(routing_mutex);
         std::lock_guard<std::mutex> lock(mutex);
@@ -743,6 +744,7 @@ void DeviceState::completionLoop() {
           }
           if (info.backend == BackendKind::Kernel) {
             confirming = found->context;
+            confirming_id = completion.id;
             ++confirming->operations;
           }
           node->record->markBackendComplete(completion.completed_ns,
@@ -756,7 +758,7 @@ void DeviceState::completionLoop() {
       if (confirming) {
         // TaskRecord is terminal. Keep closeContext behind operations until
         // the driver has confirmed REAP, without holding either Runtime lock.
-        auto ack = backend->acknowledgeCompletion(completion.id);
+        auto ack = backend->acknowledgeCompletion(confirming_id);
         std::lock_guard<std::mutex> lock(mutex);
         if (!ack.ok()) {
           confirming->closing = true;
