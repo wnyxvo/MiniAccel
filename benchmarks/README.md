@@ -124,3 +124,27 @@ python3 -B benchmarks/buffers.py "$out"
 ```
 
 两轮 A/B 的可审查逐轮结果见 [rounds.csv](../docs/study/week6/evidence/rounds.csv)。CSV 中比较标签 index、batch 对应两次独立试验，B 列分别代表索引版和批量版。
+
+## 终版 A3/C 独立复现
+
+[本轮报告](../docs/study/week6/final/performance.md)使用 80 个正式进程和 20 个低窗口进程。上文及原 Week 6 文档中 B、B2 的 140 轮属于历史实验。以下在包含本地实验提交的仓库根目录执行。先确保没有 QEMU、编译或 Sanitizer 负载。
+
+```bash
+set -eu -o pipefail
+root=$(mktemp -d)
+for v in A3 C; do
+  sha=6a1c8f16dc2c91f04725a8628721f3725e0e8922
+  if [ "$v" = C ]; then sha=3246d43a628f7bd452d381e74200739fd21dbe26; fi
+  mkdir "$root/$v"
+  git archive "$sha" | tar -x -C "$root/$v"
+  (cd "$root/$v"
+   cmake -S . -B build/perf -DCMAKE_BUILD_TYPE=Release -DMINIACCEL_VM_TESTS=OFF -DMINIACCEL_SCAN_STATS=OFF -DMINIACCEL_SANITIZER=
+   cmake --build build/perf --target miniaccel_bench -j4
+   python3 benchmarks/summary.py --test)
+done
+FINAL_PAIRS=1 bash benchmarks/compare.sh "$root/A3/build/perf/miniaccel_bench" "$root/C/build/perf/miniaccel_bench" "$root/pairs"
+python3 benchmarks/report.py "$root/pairs"
+python3 benchmarks/decision.py "$root/pairs"
+```
+
+目录 A 对应 A3，B 对应 C。decision.json 中 performance_pass 只评估性能，另需独立评估正确性。去掉 FINAL_PAIRS 保留旧七组五对。诊断时另建 build/stats，加 `-DCMAKE_CXX_FLAGS=-DMINIACCEL_SLOT_STATS`，分别跑 1、64 流，其他参数同正式组，改为 `--runs 5`，保存 stderr。不得混入配对。
