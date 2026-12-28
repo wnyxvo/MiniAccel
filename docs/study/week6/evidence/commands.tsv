@@ -1,0 +1,29 @@
+directory	step	exit	command
+final/asan/host.fxPSj7wb	configure	0	cmake -S . -B build/w6-asan -DCMAKE_BUILD_TYPE=Debug -DMINIACCEL_VM_TESTS=OFF -DMINIACCEL_SCAN_STATS=OFF -DMINIACCEL_SANITIZER=address-undefined
+final/asan/host.fxPSj7wb	build	0	cmake --build build/w6-asan -j4
+final/asan/host.fxPSj7wb	list	0	ctest --test-dir build/w6-asan --no-tests=error --output-on-failure -N
+final/asan/host.fxPSj7wb	suite	0	ctest --test-dir build/w6-asan --no-tests=error --output-on-failure --output-junit results/2026-12-27/82631ee8fd64b0d954b3fc1de541ae006fbdc702/final/asan/host.fxPSj7wb/all.xml
+final/debug/host.wr8uRjlW	configure	0	cmake -S . -B build/w6-debug -DCMAKE_BUILD_TYPE=Debug -DMINIACCEL_VM_TESTS=OFF -DMINIACCEL_SCAN_STATS=OFF -DMINIACCEL_SANITIZER=
+final/debug/host.wr8uRjlW	build	0	cmake --build build/w6-debug -j4
+final/debug/host.wr8uRjlW	list	0	ctest --test-dir build/w6-debug --no-tests=error --output-on-failure -N
+final/debug/host.wr8uRjlW	suite	0	ctest --test-dir build/w6-debug --no-tests=error --output-on-failure --output-junit results/2026-12-27/82631ee8fd64b0d954b3fc1de541ae006fbdc702/final/debug/host.wr8uRjlW/all.xml
+final/debug/host.wr8uRjlW	repeat	0	ctest --test-dir build/w6-debug --no-tests=error --output-on-failure -R ^routing_ --repeat until-fail:50
+final/debug/host.wr8uRjlW	example	0	build/w6-debug/runtime_vector_add
+final/guest/1798387785434398631	1	0	cmake --build build/w6-vm -j4 && ctest --test-dir build/w6-vm -N -L kernel
+final/guest/1798387785434398631	2	0	bash scripts/run_week6_vm.sh build/w6-vm stress
+final/guest/1798387785434398631	3	0	VM_ARCHIVE="$OUT/week5" bash scripts/run_week5_vm.sh build/w6-vm async
+final/guest/1798387785434398631	4	0	bash scripts/run_week6_vm.sh build/w6-vm functional
+final/guest/1798387785434398631	5	0	cmake --build build/w6-vm-asan -j4 && bash scripts/run_week6_vm.sh build/w6-vm-asan functional
+final/perf/1798387351656283040	1	0	cmake --build build/w6-vm-release -j4 && cmake --build build/w6-release -j4
+final/perf/1798387351656283040	2	0	bash scripts/run_week6_vm.sh build/w6-vm-release bench
+final/perf/1798387351656283040	3	0	build/w6-release/miniaccel_buffer_bench cpu >"$OUT/buffer-raw.csv" && python3 -B benchmarks/buffers.py "$OUT"
+final/perf/1798387351656283040	4	0	bash benchmarks/extra.sh build/w6-release/miniaccel_bench "$OUT/extra"
+final/release/host.h655x8zt	configure	0	cmake -S . -B build/w6-release -DCMAKE_BUILD_TYPE=Release -DMINIACCEL_VM_TESTS=OFF -DMINIACCEL_SCAN_STATS=OFF -DMINIACCEL_SANITIZER=
+final/release/host.h655x8zt	build	0	cmake --build build/w6-release -j4
+final/release/host.h655x8zt	list	0	ctest --test-dir build/w6-release --no-tests=error --output-on-failure -N
+final/release/host.h655x8zt	suite	0	ctest --test-dir build/w6-release --no-tests=error --output-on-failure --output-junit results/2026-12-27/82631ee8fd64b0d954b3fc1de541ae006fbdc702/final/release/host.h655x8zt/all.xml
+final/tsan/host.GHvQF1ae	configure	0	cmake -S . -B build/w6-tsan -DCMAKE_BUILD_TYPE=Debug -DMINIACCEL_VM_TESTS=OFF -DMINIACCEL_SCAN_STATS=OFF -DMINIACCEL_SANITIZER=thread
+final/tsan/host.GHvQF1ae	build	0	cmake --build build/w6-tsan -j4
+final/tsan/host.GHvQF1ae	list	0	ctest --test-dir build/w6-tsan --no-tests=error --output-on-failure -N
+final/tsan/host.GHvQF1ae	suite	8	ctest --test-dir build/w6-tsan --no-tests=error --output-on-failure --output-junit results/2026-12-27/82631ee8fd64b0d954b3fc1de541ae006fbdc702/final/tsan/host.GHvQF1ae/all.xml
+final/tsan/host.GHvQF1ae	retry	0	setarch x86_64 -R ctest --test-dir build/w6-tsan --no-tests=error --output-on-failure --output-junit results/2026-12-27/82631ee8fd64b0d954b3fc1de541ae006fbdc702/final/tsan/host.GHvQF1ae/retry.xml

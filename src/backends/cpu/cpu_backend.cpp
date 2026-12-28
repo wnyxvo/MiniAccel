@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -26,7 +27,15 @@ CpuBackend::CpuBackend(size_t workers, size_t queue_capacity,
   if (!workers || workers > 1024 || !queue_capacity || !completion_capacity)
     throw std::invalid_argument("invalid backend capacity");
 }
-CpuBackend::~CpuBackend() noexcept { shutdown(); }
+CpuBackend::~CpuBackend() noexcept {
+  shutdown();
+#ifdef MINIACCEL_SLOT_STATS
+  std::fprintf(stderr,
+               "slots probes=%llu batches=%llu drained=%llu service_ns=%llu\n",
+               (unsigned long long)probes_, (unsigned long long)batches_,
+               (unsigned long long)drained_, (unsigned long long)service_ns_);
+#endif
+}
 Status CpuBackend::initialize() {
   std::lock_guard<std::mutex> lock(mutex_);
   if (stopping_ || stopped_) return {StatusCode::Closed, "backend closed"};
@@ -213,8 +222,12 @@ Status CpuBackend::submit(BackendContextHandle ctx, const BackendCommand& cmd,
 #endif
     return {StatusCode::QueueFull, "context inflight full"};
   }
-  auto slot = std::find_if(slots_.begin(), slots_.end(),
-                           [](const Slot& s) { return !s.used; });
+  auto slot = std::find_if(slots_.begin(), slots_.end(), [this](const Slot& s) {
+#ifdef MINIACCEL_SLOT_STATS
+    ++probes_;
+#endif
+    return !s.used;
+  });
   if (slot == slots_.end())
     return {StatusCode::QueueFull, "completion slots full"};
   if (!next_task_) return {StatusCode::InternalError, "task ids exhausted"};
@@ -314,14 +327,23 @@ Status CpuBackend::pollCompletions(std::vector<BackendCompletion>& out,
   if (timeout_ms < -1) return {StatusCode::InvalidArgument, "invalid timeout"};
   std::unique_lock<std::mutex> lock(mutex_);
   auto ready = [this] {
-    return stopped_ || std::any_of(slots_.begin(), slots_.end(),
-                                   [](const Slot& s) { return s.done; });
+    return stopped_ ||
+           std::any_of(slots_.begin(), slots_.end(), [this](const Slot& s) {
+#ifdef MINIACCEL_SLOT_STATS
+             ++probes_;
+#endif
+             return s.done;
+           });
   };
   if (timeout_ms < 0)
     completion_cv_.wait(lock, ready);
   else if (!completion_cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
                                     ready))
     return {StatusCode::Timeout, "completion wait timed out"};
+#ifdef MINIACCEL_SLOT_STATS
+  auto start = std::chrono::steady_clock::now();
+  probes_ += 2 * slots_.size();
+#endif
   size_t count = 0;
   for (const auto& s : slots_)
     if (s.done) ++count;
@@ -337,6 +359,13 @@ Status CpuBackend::pollCompletions(std::vector<BackendCompletion>& out,
       s.done = false;
       s.used = false;
     }
+#ifdef MINIACCEL_SLOT_STATS
+  ++batches_;
+  drained_ += count;
+  service_ns_ += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                     std::chrono::steady_clock::now() - start)
+                     .count();
+#endif
   return {};
 }
 #ifndef NDEBUG

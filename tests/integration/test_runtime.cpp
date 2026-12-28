@@ -323,29 +323,39 @@ void AdmissionAndLifetime() {
   CHECK(mapped_context->close().ok());
   CHECK(mapped_context->close().ok());
 
-  auto closing = Get(f.device->createContext({2, 1}));
-  auto closing_stream = Get(closing->createStream());
-  internal::pauseCpuExecutionsForTest(*f.device);
-  auto running = Get(closing_stream->submit(Nop()));
-  WaitSubmitted(running);
-  auto queued = Get(closing_stream->submit(Nop()));
-  Status close_status;
-  std::thread closer([&] { close_status = closing->close(); });
-  const auto closing_deadline =
-      std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  for (;;) {
-    const auto attempt = closing_stream->submit(Nop());
-    CHECK(!attempt.ok());
-    if (attempt.status().code == StatusCode::Closed) break;
-    CHECK(attempt.status().code == StatusCode::QueueFull);
-    CHECK(std::chrono::steady_clock::now() < closing_deadline);
-    std::this_thread::yield();
+  for (bool close_stream : {true, false}) {
+    auto closing = Get(f.device->createContext({2, 1}));
+    auto closing_stream = Get(closing->createStream());
+    internal::pauseCpuExecutionsForTest(*f.device);
+    auto running = Get(closing_stream->submit(Nop()));
+    WaitSubmitted(running);
+    auto queued = Get(closing_stream->submit(Nop()));
+    Status close_status;
+    std::thread closer([&] {
+      close_status = close_stream ? closing_stream->close() : closing->close();
+    });
+    std::thread waiter([&] {
+      CHECK(Get(running->wait(10000)).state == TaskState::Completed);
+    });
+    const auto closing_deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    for (;;) {
+      const auto attempt = closing_stream->submit(Nop());
+      CHECK(!attempt.ok());
+      if (attempt.status().code == StatusCode::Closed) break;
+      CHECK(attempt.status().code == StatusCode::QueueFull);
+      CHECK(std::chrono::steady_clock::now() < closing_deadline);
+      std::this_thread::yield();
+    }
+    internal::resumeCpuExecutionsForTest(*f.device);
+    closer.join();
+    waiter.join();
+    CHECK(close_status.ok());
+    CHECK(Get(running->wait(5000)).state == TaskState::Completed);
+    CHECK(Get(queued->wait(5000)).state == TaskState::Canceled);
+
+    CHECK(closing->close().ok());
   }
-  internal::resumeCpuExecutionsForTest(*f.device);
-  closer.join();
-  CHECK(close_status.ok());
-  CHECK(Get(running->wait(5000)).state == TaskState::Completed);
-  CHECK(Get(queued->wait(5000)).state == TaskState::Canceled);
 
   auto orphan_context = Get(f.device->createContext());
   auto orphan_buffer = Get(orphan_context->allocateBuffer(32));
@@ -461,6 +471,38 @@ void FastCompletions() {
   }
   CHECK(context->close().ok());
 }
+// A re-recorded Event may point back to a different Stream, but every
+// concrete edge must refer to an earlier generation.
+void LargeDag() {
+  Runtime runtime;
+  CHECK(runtime.initialize().ok());
+  auto device = Get(runtime.openDevice(BackendKind::Cpu));
+  auto ctx = Get(device->createContext({4096, 16}));
+  std::vector<std::shared_ptr<miniaccel::Stream>> streams;
+  for (int i = 0; i < 8; i++) streams.push_back(Get(ctx->createStream()));
+  auto event = Get(ctx->createEvent());
+  std::vector<std::shared_ptr<miniaccel::Task>> tasks;
+  for (unsigned i = 0; i < 1024; ++i) {
+    auto& current = streams[i % 8];
+    if (i) CHECK(current->waitEvent(*event).ok());
+    auto task = Get(current->submit({}));
+    CHECK(task->token().sequence == 3 * i + 1);
+    tasks.push_back(task);
+    CHECK(event->record(*current).ok());
+  }
+  CHECK(ctx->synchronize(30000).ok());
+  uint64_t previous = 0;
+  for (auto& task : tasks) {
+    CHECK(Get(task->wait(0)).state == TaskState::Completed);
+#ifndef NDEBUG
+    auto times = miniaccel::internal::taskTimesForTest(*task);
+    CHECK(times.backend_submit_ns >= previous);
+    previous = times.terminal_ns;
+#endif
+  }
+  (void)previous;
+  CHECK(runtime.shutdown().ok());
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -481,6 +523,8 @@ int main(int argc, char** argv) {
   else if (name == "lifetime" || name == "failure")
     return 77;  // Fault controls are deliberately absent from release builds.
 #endif
+  else if (name == "dag")
+    LargeDag();
   else if (name == "stress")
     Stress();
   else if (name == "fast")

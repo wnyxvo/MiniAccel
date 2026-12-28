@@ -121,8 +121,9 @@ void TaskRecord::markBackendSubmit(uint64_t timestamp) {
 }
 
 /// 记录底层后端完成执行的时刻（由调用方传入采样时间戳）
-void TaskRecord::markBackendComplete(uint64_t timestamp) {
+void TaskRecord::markBackendComplete(uint64_t timestamp, uint64_t received) {
   std::lock_guard<std::mutex> lock(mutex_);
+  times_.received_ns = received;
   times_.backend_complete_ns = timestamp;
 }
 

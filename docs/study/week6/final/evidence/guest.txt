@@ -1,0 +1,198 @@
+W4
+PASS unload and registration cleanup
+[   18.055189] mini_accel: active=0 canceled=15
+[   18.078132] mini_accel: buffers=0 maps=0 bytes=0
+[   18.079358] mini_accel: unloaded, live_contexts=0
+WEEK3 PASS
+PASS 100 extra load/unload cycles, no residual nodes or active jobs
+WEEK4 PASS
+W5
+PASS 10000 REAP acknowledgments
+PASS 10000 NOP on 8 streams, continuous tokens and terminal results
+PASS unload and registration cleanup
+[   55.615214] mini_accel: active=0 canceled=0
+[   55.646731] mini_accel: buffers=0 maps=0 bytes=0
+[   55.646863] mini_accel: unloaded, live_contexts=0
+WEEK3 PASS
+WEEK5 CONTROL PASS
+WEEK5 ASYNC PASS
+functional
+KT-003..007/010/012 shared split fork stale close PASS
+quota race PASS contexts=1000 buffers=10000
+Kernel DELAY -> Event -> NOP, application verified 4097 bytes, Busy -> unmap -> close PASS
+group p=1 streams/context=1 contexts=1 pending=1 depth=1 accepted=terminal=64 full=retries=151
+group p=1 streams/context=2 contexts=1 pending=16 depth=4 accepted=terminal=64 full=retries=50
+group p=1 streams/context=4 contexts=1 pending=256 depth=16 accepted=terminal=64 full=retries=0
+group p=1 streams/context=8 contexts=1 pending=1 depth=1 accepted=terminal=64 full=retries=140
+group p=2 streams/context=1 contexts=1 pending=16 depth=4 accepted=terminal=128 full=retries=374
+group p=2 streams/context=2 contexts=1 pending=256 depth=16 accepted=terminal=128 full=retries=0
+group p=2 streams/context=4 contexts=1 pending=1 depth=1 accepted=terminal=128 full=retries=633
+group p=2 streams/context=8 contexts=1 pending=16 depth=4 accepted=terminal=128 full=retries=251
+group p=4 streams/context=1 contexts=1 pending=256 depth=16 accepted=terminal=256 full=retries=0
+group p=4 streams/context=2 contexts=1 pending=1 depth=1 accepted=terminal=256 full=retries=2601
+group p=4 streams/context=4 contexts=1 pending=16 depth=4 accepted=terminal=256 full=retries=1179
+group p=4 streams/context=8 contexts=1 pending=256 depth=16 accepted=terminal=256 full=retries=0
+group p=8 streams/context=1 contexts=1 pending=1 depth=1 accepted=terminal=512 full=retries=11534
+group p=8 streams/context=2 contexts=1 pending=16 depth=4 accepted=terminal=512 full=retries=7392
+group p=8 streams/context=4 contexts=1 pending=256 depth=16 accepted=terminal=512 full=retries=2235
+group p=8 streams/context=8 contexts=1 pending=1 depth=1 accepted=terminal=512 full=retries=11006
+group p=2 streams/context=8 contexts=2 pending=16 depth=4 accepted=terminal=128 full=retries=194
+group p=4 streams/context=8 contexts=4 pending=256 depth=16 accepted=terminal=256 full=retries=0
+group p=8 streams/context=8 contexts=8 pending=1 depth=1 accepted=terminal=512 full=retries=6406
+1000 VmHWM:	    4936 kB
+DELAY completed=1000 seconds=22.5105
+PASS unload and registration cleanup
+[  115.577650] mini_accel: active=0 canceled=0
+[  115.611411] mini_accel: buffers=0 maps=0 bytes=0
+[  115.611570] mini_accel: unloaded, live_contexts=0
+WEEK6 functional PASS
+st005
+PASS unload and registration cleanup
+[   37.409170] mini_accel: active=0 canceled=0
+[   37.436548] mini_accel: buffers=0 maps=0 bytes=0
+[   37.439360] mini_accel: unloaded, live_contexts=0
+WEEK6 st005 PASS
+asan-functional
+KT-003..007/010/012 shared split fork stale close PASS
+quota race PASS contexts=1000 buffers=10000
+Kernel DELAY -> Event -> NOP, application verified 4097 bytes, Busy -> unmap -> close PASS
+group p=1 streams/context=1 contexts=1 pending=1 depth=1 accepted=terminal=64 full=retries=139
+group p=1 streams/context=2 contexts=1 pending=16 depth=4 accepted=terminal=64 full=retries=60
+group p=1 streams/context=4 contexts=1 pending=256 depth=16 accepted=terminal=64 full=retries=0
+group p=1 streams/context=8 contexts=1 pending=1 depth=1 accepted=terminal=64 full=retries=145
+group p=2 streams/context=1 contexts=1 pending=16 depth=4 accepted=terminal=128 full=retries=427
+group p=2 streams/context=2 contexts=1 pending=256 depth=16 accepted=terminal=128 full=retries=0
+group p=2 streams/context=4 contexts=1 pending=1 depth=1 accepted=terminal=128 full=retries=543
+group p=2 streams/context=8 contexts=1 pending=16 depth=4 accepted=terminal=128 full=retries=253
+group p=4 streams/context=1 contexts=1 pending=256 depth=16 accepted=terminal=256 full=retries=0
+group p=4 streams/context=2 contexts=1 pending=1 depth=1 accepted=terminal=256 full=retries=2431
+group p=4 streams/context=4 contexts=1 pending=16 depth=4 accepted=terminal=256 full=retries=1254
+group p=4 streams/context=8 contexts=1 pending=256 depth=16 accepted=terminal=256 full=retries=0
+group p=8 streams/context=1 contexts=1 pending=1 depth=1 accepted=terminal=512 full=retries=11847
+group p=8 streams/context=2 contexts=1 pending=16 depth=4 accepted=terminal=512 full=retries=8376
+group p=8 streams/context=4 contexts=1 pending=256 depth=16 accepted=terminal=512 full=retries=3762
+group p=8 streams/context=8 contexts=1 pending=1 depth=1 accepted=terminal=512 full=retries=11089
+group p=2 streams/context=8 contexts=2 pending=16 depth=4 accepted=terminal=128 full=retries=195
+group p=4 streams/context=8 contexts=4 pending=256 depth=16 accepted=terminal=256 full=retries=0
+group p=8 streams/context=8 contexts=8 pending=1 depth=1 accepted=terminal=512 full=retries=7693
+1000 VmHWM:	   94724 kB
+DELAY completed=1000 seconds=31.4548
+PASS unload and registration cleanup
+[  254.662047] mini_accel: active=0 canceled=0
+[  254.702126] mini_accel: buffers=0 maps=0 bytes=0
+[  254.702278] mini_accel: unloaded, live_contexts=0
+WEEK6 functional PASS
+asan-st005
+PASS unload and registration cleanup
+[   45.090193] mini_accel: active=0 canceled=0
+[   45.113340] mini_accel: buffers=0 maps=0 bytes=0
+[   45.113478] mini_accel: unloaded, live_contexts=0
+WEEK6 st005 PASS
+release-bench
+PASS unload and registration cleanup
+[   33.547823] mini_accel: active=0 canceled=0
+[   33.561785] mini_accel: buffers=0 maps=0 bytes=0
+[   33.561923] mini_accel: unloaded, live_contexts=0
+WEEK6 bench PASS
+stress
+group p=1 streams/context=1 contexts=1 pending=1 depth=1 accepted=terminal=64 full=retries=162
+group p=1 streams/context=2 contexts=1 pending=16 depth=4 accepted=terminal=64 full=retries=65
+group p=1 streams/context=4 contexts=1 pending=256 depth=16 accepted=terminal=64 full=retries=0
+group p=1 streams/context=8 contexts=1 pending=1 depth=1 accepted=terminal=64 full=retries=145
+group p=2 streams/context=1 contexts=1 pending=16 depth=4 accepted=terminal=128 full=retries=372
+group p=2 streams/context=2 contexts=1 pending=256 depth=16 accepted=terminal=128 full=retries=0
+group p=2 streams/context=4 contexts=1 pending=1 depth=1 accepted=terminal=128 full=retries=550
+group p=2 streams/context=8 contexts=1 pending=16 depth=4 accepted=terminal=128 full=retries=160
+group p=4 streams/context=1 contexts=1 pending=256 depth=16 accepted=terminal=256 full=retries=0
+group p=4 streams/context=2 contexts=1 pending=1 depth=1 accepted=terminal=256 full=retries=2340
+group p=4 streams/context=4 contexts=1 pending=16 depth=4 accepted=terminal=256 full=retries=1009
+group p=4 streams/context=8 contexts=1 pending=256 depth=16 accepted=terminal=256 full=retries=0
+group p=8 streams/context=1 contexts=1 pending=1 depth=1 accepted=terminal=512 full=retries=10322
+group p=8 streams/context=2 contexts=1 pending=16 depth=4 accepted=terminal=512 full=retries=6843
+group p=8 streams/context=4 contexts=1 pending=256 depth=16 accepted=terminal=512 full=retries=2193
+group p=8 streams/context=8 contexts=1 pending=1 depth=1 accepted=terminal=512 full=retries=10796
+group p=2 streams/context=8 contexts=2 pending=16 depth=4 accepted=terminal=128 full=retries=150
+group p=4 streams/context=8 contexts=4 pending=256 depth=16 accepted=terminal=256 full=retries=0
+group p=8 streams/context=8 contexts=8 pending=1 depth=1 accepted=terminal=512 full=retries=5111
+1000 VmHWM:	    5060 kB
+2000 VmHWM:	    5064 kB
+3000 VmHWM:	    5064 kB
+4000 VmHWM:	    5064 kB
+5000 VmHWM:	    5064 kB
+6000 VmHWM:	    5064 kB
+7000 VmHWM:	    5064 kB
+8000 VmHWM:	    5064 kB
+9000 VmHWM:	    5064 kB
+10000 VmHWM:	    5064 kB
+11000 VmHWM:	    5064 kB
+12000 VmHWM:	    5064 kB
+13000 VmHWM:	    5064 kB
+14000 VmHWM:	    5064 kB
+15000 VmHWM:	    5064 kB
+16000 VmHWM:	    5064 kB
+17000 VmHWM:	    5064 kB
+18000 VmHWM:	    5064 kB
+19000 VmHWM:	    5064 kB
+20000 VmHWM:	    5064 kB
+21000 VmHWM:	    5064 kB
+22000 VmHWM:	    5064 kB
+23000 VmHWM:	    5064 kB
+24000 VmHWM:	    5064 kB
+25000 VmHWM:	    5064 kB
+26000 VmHWM:	    5064 kB
+27000 VmHWM:	    5064 kB
+28000 VmHWM:	    5064 kB
+29000 VmHWM:	    5064 kB
+30000 VmHWM:	    5064 kB
+31000 VmHWM:	    5064 kB
+32000 VmHWM:	    5064 kB
+33000 VmHWM:	    5064 kB
+34000 VmHWM:	    5064 kB
+35000 VmHWM:	    5064 kB
+36000 VmHWM:	    5064 kB
+37000 VmHWM:	    5064 kB
+38000 VmHWM:	    5064 kB
+39000 VmHWM:	    5064 kB
+40000 VmHWM:	    5064 kB
+41000 VmHWM:	    5064 kB
+42000 VmHWM:	    5064 kB
+43000 VmHWM:	    5064 kB
+44000 VmHWM:	    5064 kB
+45000 VmHWM:	    5064 kB
+46000 VmHWM:	    5064 kB
+47000 VmHWM:	    5064 kB
+48000 VmHWM:	    5064 kB
+49000 VmHWM:	    5064 kB
+50000 VmHWM:	    5064 kB
+51000 VmHWM:	    5064 kB
+52000 VmHWM:	    5064 kB
+53000 VmHWM:	    5064 kB
+54000 VmHWM:	    5064 kB
+55000 VmHWM:	    5064 kB
+56000 VmHWM:	    5064 kB
+57000 VmHWM:	    5064 kB
+58000 VmHWM:	    5064 kB
+59000 VmHWM:	    5064 kB
+60000 VmHWM:	    5064 kB
+61000 VmHWM:	    5064 kB
+62000 VmHWM:	    5064 kB
+63000 VmHWM:	    5064 kB
+64000 VmHWM:	    5064 kB
+65000 VmHWM:	    5064 kB
+66000 VmHWM:	    5064 kB
+67000 VmHWM:	    5064 kB
+68000 VmHWM:	    5064 kB
+69000 VmHWM:	    5064 kB
+70000 VmHWM:	    5064 kB
+71000 VmHWM:	    5064 kB
+72000 VmHWM:	    5064 kB
+73000 VmHWM:	    5064 kB
+74000 VmHWM:	    5064 kB
+75000 VmHWM:	    5064 kB
+76000 VmHWM:	    5064 kB
+DELAY completed=76528 seconds=1800.09
+PASS unload and registration cleanup
+[ 1872.461612] mini_accel: active=0 canceled=0
+[ 1872.497209] mini_accel: buffers=0 maps=0 bytes=0
+[ 1872.497353] mini_accel: unloaded, live_contexts=0
+WEEK6 stress PASS

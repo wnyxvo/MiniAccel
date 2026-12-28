@@ -2,13 +2,42 @@
 
 面向 **AI 芯片 Runtime 与 Linux 驱动框架**的 C++17 / Linux Kernel 异构计算原型工程。正式规范见 [docs/specs/README.md](docs/specs/README.md)（v1.0.1）。
 
-Week 5 已接入可选的 Linux Kernel Backend，支持 Context 管理、异步 NOP/DELAY、完成分发和回收。Kernel Buffer 与 mmap 尚未实现。见[学习笔记](docs/study/week5/README.md)、[异步设计](docs/study/week5/async-design.md)和[验收记录](docs/study/week5/async-acceptance.md)。
+## 春招面试终版
+
+[面试讲解与短演示](docs/study/week6/final/README.md) · [验收报告](docs/study/week6/final/acceptance.md) · [A3/C 性能对照](docs/study/week6/final/performance.md)
+
+运行版本 `30e2b44` 保留 CPU 扫描实现。候选 C 主组只赢 6/10 对且 32 流单生产者吞吐下降 7.40%，已撤回，未取得稳定提速。ST-005 在 QEMU 真实字符驱动上验证 1、4、16 三档提交背压。终版 19 组矩阵完成 4736 笔，随后单流逐笔等待 DELAY 1800.09 秒完成 76528 笔。下面旧版实验与验收记录按原范围保留。
+
+## Week 6 面试演示
+
+C++17 异步 Runtime 支持两种软件模拟后端。字符设备为应用提供共享映射，内核工作线程只执行 NOP 和 DELAY。没有真实设备、DMA、推理或硬件性能数据。
+
+|能力|CPU|Kernel|
+|---|---|---|
+|任务|NOP、DELAY、FILL、COPY、VectorAdd|NOP、DELAY，其他计算同步返回 Unsupported|
+|调度|线程池|单条 ordered workqueue|
+|内存|主机 Buffer|vmalloc_user + MAP_SHARED，应用读写|
+|公共语义|同流 FIFO、跨流 Event、TaskToken|相同，缺设备时显式失败|
+
+```bash
+cmake -S . -B build/w6-debug -DCMAKE_BUILD_TYPE=Debug -DMINIACCEL_VM_TESTS=OFF
+cmake --build build/w6-debug --target runtime_vector_add -j4
+./build/w6-debug/runtime_vector_add
+```
+
+历史 Week 6 候选版 QEMU 实测完成 1000 次 Context 循环和 10000 次 Buffer 映射读写循环。另有 8 流累计 10000 次 NOP 与 10000 次 REAP，独立 30 分钟长测完成 77924 次 DELAY。64 流 CPU NOP 的两个候选分别仅赢 3/5、1/5 轮，均已撤下，未取得稳定提速。[验收和复跑条件](docs/study/week6/acceptance.md) · [架构与关闭时序](docs/study/week6/README.md) · [性能对照](benchmarks/README.md) · [面试讲解](docs/study/week6/interview.md)
+
+**3～5 分钟演示**。预先构建并验证客体环境。先跑上面的 CPU 示例，再用 `bash scripts/run_week6_vm.sh build/w6-vm functional` 展示 4097 字节图案校验、DELAY → Event → NOP 和 Busy → unmap → close。等待压力组时对照性能表，最后确认串口归零和本模式成功标志。没有匹配镜像、模块及 QEMU 时，只现场运行 CPU 部分，客体部分展示本轮已归档记录。不在宿主装卸模块。
+
+## 历史里程碑
+
+Week 5 已接入可选的 Linux Kernel Backend，支持 Context 管理、异步 NOP/DELAY、完成分发和回收。当周 Kernel Buffer 与 mmap 尚未实现。见[学习笔记](docs/study/week5/README.md)、[异步设计](docs/study/week5/async-design.md)和[验收记录](docs/study/week5/async-acceptance.md)。
 
 Week 4 已实现独立驱动的异步 NOP/DELAY、WAIT/QUERY/REAP 和 poll/read。见[分日学习笔记](docs/study/week4/README.md)和[虚拟机验收与重跑步骤](docs/study/week4/acceptance.md)。
 
 Week 3 已实现 Linux 字符设备 `/dev/mini_accel` 的设备查询和 Context 创建、销毁。见[零基础学习笔记](docs/study/week3/README.md)和[QEMU 验收记录](docs/study/week3/acceptance.md)。
 
-项目还包含 Week 1 的 M0 基础设施，以及 Week 2 的 **CPU Runtime 子集**：公开的 `Runtime`、`Device`、`Context`、`Stream`、`Event`、`Buffer` 和 `Task` 已连接 CPU Backend。学习计划将此称为 Week 2 M1，但正式规范将 Runtime 归入 M3；完整 Kernel Backend 尚未实现。学习笔记与真实验收记录见 [docs/study/week2](docs/study/week2/README.md)。
+项目还包含 Week 1 的 M0 基础设施，以及 Week 2 的 **CPU Runtime 子集**：公开的 `Runtime`、`Device`、`Context`、`Stream`、`Event`、`Buffer` 和 `Task` 已连接 CPU Backend。学习计划将此称为 Week 2 M1，但正式规范将 Runtime 归入 M3；当周完整 Kernel Backend 尚未实现。学习笔记与真实验收记录见 [docs/study/week2](docs/study/week2/README.md)。
 
 ## 目录结构
 

@@ -23,6 +23,7 @@ class KernelDriverBackend : public IBackend {
   Status destroyContext(BackendContextHandle) override;
   Result<BackendBuffer> allocateBuffer(BackendContextHandle, size_t,
                                        size_t) override;
+  void abandonBuffer(BackendBufferHandle, size_t) override;
   Status releaseBuffer(BackendBufferHandle) override;
   Result<void*> mapBuffer(BackendBufferHandle) override;
   Status unmapBuffer(BackendBufferHandle) override;
@@ -37,6 +38,18 @@ class KernelDriverBackend : public IBackend {
 
  protected:
   // Test doubles can supply driver responses without Linux ABI types.
+  struct Allocation {
+    uint32_t context, handle;
+    size_t size, length;
+    uint64_t offset{};
+    void* address{};
+    size_t maps{};
+    bool retry{};
+  };
+  virtual int Allocate(int, Allocation&);
+  virtual int Free(int, const Allocation&);
+  virtual int Map(int, Allocation&);
+  virtual int Unmap(const Allocation&);
   struct Query {
     uint32_t version, contexts, inflight, depth;
     uint64_t bits;
@@ -61,6 +74,7 @@ class KernelDriverBackend : public IBackend {
   virtual int Destroy(int fd, uint32_t handle);
 
  private:
+  std::vector<Allocation> buffers_;
   struct File {
     explicit File(int value = -1) : fd(value) {}
     ~File();

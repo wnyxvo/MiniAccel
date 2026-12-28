@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -51,7 +52,18 @@ class Gate {
   bool open_ = false;
 };
 
-enum class Mode { kEarly, kReverse, kPressure, kReap, kUnknown };
+enum class Mode {
+  kEarly,
+  kReverse,
+  kPressure,
+  kReap,
+  kUnknown,
+  kAlloc,
+  kMap,
+  kUnmap,
+  kDrop,
+  kSubmitError
+};
 
 // Only replace the driver boundary. The real backend still polls a real fd,
 // reserves IDs, resolves the two-part key and handles acknowledgment retries.
@@ -62,9 +74,14 @@ class Driver final : public internal::KernelDriverBackend {
     shutdown();
     if (writer_ >= 0) close(writer_);
   }
+  // In a second reverse-order trial force IDs 1 and 1025 into one bucket.
+  std::atomic<bool> collide{false};
   Gate polling, consumed, resolved, submitted, third, allow_third, reaping,
       allow_reap;
   std::atomic<int> attempts{0}, reaps{0}, checks{0}, destroyed{0};
+  Gate entered, resume;
+  std::atomic<int> frees{}, free_error{};
+  alignas(64) unsigned char storage[64];
   std::atomic<int> reap_error{0};
   std::array<uint64_t, 3> ids{};
   std::array<uint64_t, 3> sequences{};
@@ -81,6 +98,7 @@ class Driver final : public internal::KernelDriverBackend {
       CHECK(*id == 0);
       return status;
     }
+    if (collide && *id == 2) *id = 1025;
     ids[handle] = *id;
     if (mode_ == Mode::kEarly) resolved.Wait();
     if (mode_ != Mode::kReverse || (ids[1] && ids[2])) submitted.Signal();
@@ -90,11 +108,47 @@ class Driver final : public internal::KernelDriverBackend {
   Status pollCompletions(std::vector<internal::BackendCompletion>& out,
                          int timeout) override {
     auto status = KernelDriverBackend::pollCompletions(out, timeout);
-    if (status.ok()) resolved.Signal();
+    if (status.ok()) {
+      for (auto& c : out)
+        if (collide && c.id == 2) c.id = 1025;
+      resolved.Signal();
+    }
     return status;
   }
 
+  Status acknowledgeCompletion(uint64_t id) override {
+    return KernelDriverBackend::acknowledgeCompletion(
+        collide && id == 1025 ? 2 : id);
+  }
+
  private:
+  void Block(Mode m) {
+    if (mode_ == m) {
+      entered.Signal();
+      resume.Wait();
+    }
+  }
+  int Allocate(int, Allocation& a) override {
+    Block(Mode::kAlloc);
+    a.handle = 12;
+    a.offset = 65536;
+    return 0;
+  }
+  int Map(int, Allocation& a) override {
+    Block(Mode::kMap);
+    a.address = storage;
+    return 0;
+  }
+  int Unmap(const Allocation&) override {
+    Block(Mode::kUnmap);
+    return 0;
+  }
+  int Free(int, const Allocation&) override {
+    Block(Mode::kDrop);
+    if (free_error) return free_error;
+    ++frees;
+    return 0;
+  }
   int OpenDevice() override {
     int fds[2];
     CHECK(pipe2(fds, O_CLOEXEC | O_NONBLOCK) == 0);
@@ -115,9 +169,13 @@ class Driver final : public internal::KernelDriverBackend {
   }
   int WaitReadable(int fd, int wake, int timeout) override {
     polling.Signal();
+    if (mode_ == Mode::kEarly && !std::exchange(poll_interrupted, true))
+      return EINTR;
     return KernelDriverBackend::WaitReadable(fd, wake, timeout);
   }
   int ReadRecords(int fd, Batch* records, size_t* count) override {
+    if (mode_ == Mode::kEarly && !std::exchange(read_interrupted, true))
+      return EINTR;
     auto n = read(fd, records->data(), sizeof(*records));
     if (n < 0) return errno;
     CHECK(n > 0 && n % sizeof(Record) == 0);
@@ -128,6 +186,7 @@ class Driver final : public internal::KernelDriverBackend {
   int SubmitJob(int, uint32_t handle, const internal::BackendCommand&,
                 uint64_t* sequence) override {
     int attempt = ++attempts;
+    if (mode_ == Mode::kSubmitError) return EIO;
     if (mode_ == Mode::kPressure) {
       if (attempt < 3) return EAGAIN;
       if (attempt == 3) {
@@ -157,6 +216,7 @@ class Driver final : public internal::KernelDriverBackend {
   }
   const Mode mode_;
   int writer_ = -1;
+  bool poll_interrupted = false, read_interrupted = false;
   uint32_t contexts_ = 0;
 };
 
@@ -182,6 +242,18 @@ void Early() {
   CHECK(f.driver->reaps == 1 && internal::acknowledgmentsForTest(*ctx) == 1);
   CHECK(f.runtime.shutdown().ok());
 
+  Driver duplicate(Mode::kUnknown);
+  CHECK(duplicate.initialize().ok());
+  auto handle = Get(duplicate.createContext({}));
+  uint64_t id{};
+  CHECK(duplicate.submit(handle, {}, &id).ok());
+  std::vector<internal::BackendCompletion> first;
+  CHECK(duplicate.pollCompletions(first, 1000).ok() && first.size() == 1);
+  duplicate.Emit(handle, 1, 101);
+  CHECK(duplicate.pollCompletions(first, 1000).code == StatusCode::IoError);
+  CHECK(first.size() == 1 && duplicate.reaps == 0);
+  CHECK(duplicate.acknowledgeCompletion(id).ok() && duplicate.reaps == 1);
+  CHECK(duplicate.destroyContext(handle).ok());
   Driver orphan(Mode::kUnknown);
   CHECK(orphan.initialize().ok());
   orphan.Emit(42, 1, 100);
@@ -218,6 +290,28 @@ void Reverse() {
                "timestamps\n";
 }
 
+void Collision() {
+  Fixture f(Mode::kReverse);
+  f.driver->collide = true;
+  auto a = Get(f.device->createContext());
+  auto b = Get(f.device->createContext());
+  auto sa = Get(a->createStream()), sb = Get(b->createStream());
+  auto first = Get(sa->submit({})), second = Get(sb->submit({}));
+  f.driver->submitted.Wait();
+  uint32_t old = f.driver->ids[1] == 1 ? 1 : 2;
+  CHECK(f.driver->ids[old] == 1 && f.driver->ids[3 - old] == 1025);
+  f.driver->Emit(old, 1, 200);
+  CHECK(Get((old == 1 ? first : second)->wait(5000)).state ==
+        TaskState::Completed);
+  CHECK((old == 1 ? second : first)->wait(0).status().code ==
+        StatusCode::Timeout);
+  f.driver->Emit(3 - old, 1, 300);
+  CHECK(Get((old == 1 ? second : first)->wait(5000)).state ==
+        TaskState::Completed);
+  CHECK(f.runtime.shutdown().ok() && f.driver->reaps == 2);
+  std::cout << "PASS remove older of colliding backend IDs first\n";
+}
+
 void Pressure() {
   Fixture f(Mode::kPressure);
   auto ctx = Get(f.device->createContext({1, 1}));
@@ -239,6 +333,59 @@ void Pressure() {
       << "PASS EAGAIN twice, stable token, one pending slot, continuous IDs\n";
 }
 
+void BufferRace() {
+  for (auto mode : {Mode::kAlloc, Mode::kMap, Mode::kUnmap, Mode::kDrop}) {
+    Fixture f(mode);
+    auto c = Get(f.device->createContext());
+    auto stream = Get(c->createStream());
+    std::shared_ptr<miniaccel::Buffer> b;
+    if (mode != Mode::kAlloc) b = Get(c->allocateBuffer(64));
+    if (mode == Mode::kUnmap) Get(b->map());
+    std::thread op([&] {
+      if (mode == Mode::kAlloc)
+        CHECK(c->allocateBuffer(64).status().code == StatusCode::Closed);
+      if (mode == Mode::kMap) CHECK(Get(b->map()) == f.driver->storage);
+      if (mode == Mode::kUnmap) CHECK(b->unmap().ok());
+      if (mode == Mode::kDrop) b.reset();
+    });
+    f.driver->entered.Wait();
+    Status close;
+    std::thread closer([&] { close = c->close(); });
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (c->createEvent().ok()) {
+      CHECK(std::chrono::steady_clock::now() < deadline);
+      std::this_thread::yield();
+    }
+    CHECK(stream->submit({}).status().code == StatusCode::Closed);
+    CHECK(!f.driver->destroyed);
+    f.driver->resume.Signal();
+    op.join();
+    closer.join();
+    if (mode == Mode::kMap) {
+      CHECK(close.code == StatusCode::Busy && b->unmap().ok());
+      f.driver->free_error = EIO;
+      CHECK(c->close().code == StatusCode::IoError);
+      f.driver->free_error = 0;
+      CHECK(c->close().ok());
+    } else
+      CHECK(close.ok());
+    CHECK(f.driver->frees == 1 && f.driver->destroyed == 1);
+    CHECK(f.runtime.shutdown().ok());
+  }
+  Fixture f(Mode::kSubmitError);
+  auto c = Get(f.device->createContext());
+  auto a = Get(c->createStream()), b = Get(c->createStream());
+  auto event = Get(c->createEvent());
+  auto failed = Get(a->submit({}));
+  CHECK(event->record(*a).ok() && b->waitEvent(*event).ok());
+  auto child = Get(b->submit({}));
+  CHECK(Get(failed->wait(5000)).state == TaskState::Failed);
+  CHECK(Get(child->wait(5000)).status.code == StatusCode::DependencyFailed);
+  CHECK(f.runtime.shutdown().ok() && f.driver->attempts == 1 &&
+        !f.driver->reaps);
+  std::cout
+      << "PASS close interleavings, retry, submit EIO and dependency failure\n";
+}
 void ReapFailure() {
   for (int error : {EBUSY, EIO, ENOENT}) {
     Fixture f(Mode::kReap);
@@ -294,11 +441,14 @@ void ReapFailure() {
 int main(int argc, char** argv) {
   CHECK(argc == 2);
   std::string_view mode(argv[1]);
-  if (mode == "early")
+  if (mode == "buffers")
+    BufferRace();
+  else if (mode == "early")
     Early();
-  else if (mode == "reverse")
+  else if (mode == "reverse") {
     Reverse();
-  else if (mode == "pressure")
+    Collision();
+  } else if (mode == "pressure")
     Pressure();
   else if (mode == "reap")
     ReapFailure();

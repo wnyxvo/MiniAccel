@@ -4,11 +4,13 @@
 #include <poll.h>
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <limits>
 #include <new>
 #include <utility>
 
@@ -188,25 +190,138 @@ Status KernelDriverBackend::DestroyLocked(BackendContextHandle handle) {
     if (!status.ok()) return status;
     job = jobs_.erase(job);
   }
+  for (auto i = buffers_.begin(); i != buffers_.end();) {
+    if (i->context != handle) {
+      ++i;
+      continue;
+    }
+    if (!i->retry) return {StatusCode::Busy, "live buffer"};
+    if (i->maps) {
+      if (int e = Unmap(*i)) return DriverError("munmap", e);
+      i->maps = 0;
+      i->address = nullptr;
+    }
+    if (int e = Free(file_.fd, *i)) return DriverError("FREE_BUFFER", e);
+    i = buffers_.erase(i);
+  }
   if (int error = Destroy(file_.fd, *it))
     return DriverError("DESTROY_CONTEXT", error);
   contexts_.erase(it);
   return {};
 }
 
-Result<BackendBuffer> KernelDriverBackend::allocateBuffer(BackendContextHandle,
-                                                          size_t, size_t) {
-  return Unsupported();
+int KernelDriverBackend::Allocate(int fd, Allocation& b) {
+  ma_buffer_alloc r{b.context, 0, b.size, 0, {}};
+  if (ioctl(fd, MA_IOCTL_ALLOC_BUFFER, &r) < 0) return errno;
+  b.handle = r.buffer_handle;
+  b.offset = r.mmap_offset;
+  return 0;
 }
-
-Status KernelDriverBackend::releaseBuffer(BackendBufferHandle) {
-  return Unsupported();
+int KernelDriverBackend::Free(int fd, const Allocation& b) {
+  ma_buffer_free r{b.context, b.handle, {}};
+  return ioctl(fd, MA_IOCTL_FREE_BUFFER, &r) < 0 ? errno : 0;
 }
-Result<void*> KernelDriverBackend::mapBuffer(BackendBufferHandle) {
-  return Unsupported();
+int KernelDriverBackend::Map(int fd, Allocation& b) {
+  void* p =
+      mmap(nullptr, b.length, PROT_READ | PROT_WRITE, MAP_SHARED, fd, b.offset);
+  if (p == MAP_FAILED) return errno;
+  b.address = p;
+  return 0;
 }
-Status KernelDriverBackend::unmapBuffer(BackendBufferHandle) {
-  return Unsupported();
+int KernelDriverBackend::Unmap(const Allocation& b) {
+  return munmap(b.address, b.length) < 0 ? errno : 0;
+}
+Result<BackendBuffer> KernelDriverBackend::allocateBuffer(
+    BackendContextHandle ctx, size_t size, size_t alignment) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (file_.fd < 0 || stopping_)
+    return Status{StatusCode::Closed, "backend closed"};
+  if (std::find(contexts_.begin(), contexts_.end(), ctx) == contexts_.end())
+    return Status{StatusCode::InvalidHandle, "unknown context"};
+  long page = sysconf(_SC_PAGESIZE);
+  if (page <= 0 || !size || size > (16u << 20) || alignment < sizeof(void*) ||
+      (alignment & (alignment - 1)) || page % alignment)
+    return Status{StatusCode::InvalidArgument, "invalid size or alignment"};
+  // Reserve before ioctl. Allocation is trivially copyable.
+  try {
+    buffers_.reserve(buffers_.size() + 1);
+  } catch (const std::bad_alloc&) {
+    return Status{StatusCode::OutOfMemory, "buffer registry"};
+  }
+  Allocation b{static_cast<uint32_t>(ctx), 0, size,
+               (size + page - 1) / page * page};
+  if (int e = Allocate(file_.fd, b)) {
+    auto status = DriverError("ALLOC_BUFFER", e);
+    if (e == ENOSPC) status.code = StatusCode::OutOfMemory;
+    if (e == ENOTTY) status.code = StatusCode::Unsupported;
+    return status;
+  }
+  if (!b.handle || !b.offset || b.offset % page ||
+      b.offset > uint64_t(std::numeric_limits<off_t>::max()) - b.length) {
+    if (int e = Free(file_.fd, b)) {
+      b.retry = true;
+      buffers_.push_back(b);
+      return DriverError("FREE_BUFFER", e);
+    }
+    return Status{StatusCode::IoError, "invalid allocation reply"};
+  }
+  buffers_.push_back(b);
+  return BackendBuffer{b.handle, size};
+}
+void KernelDriverBackend::abandonBuffer(BackendBufferHandle id, size_t) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  for (auto i = buffers_.begin(); i != buffers_.end(); ++i) {
+    if (i->handle != id) continue;
+    // DestroyLocked retries if the last owner's cleanup fails.
+    i->retry = true;
+    if (i->maps && Unmap(*i)) return;
+    i->maps = 0;
+    i->address = nullptr;
+    if (!Free(file_.fd, *i)) buffers_.erase(i);
+    return;
+  }
+}
+Status KernelDriverBackend::releaseBuffer(BackendBufferHandle id) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  for (auto i = buffers_.begin(); i != buffers_.end(); ++i)
+    if (i->handle == id) {
+      if (i->maps) return {StatusCode::Busy, "mapped"};
+      if (int e = Free(file_.fd, *i)) {
+        i->retry = true;
+        return DriverError("FREE_BUFFER", e);
+      }
+      buffers_.erase(i);
+      return {};
+    }
+  return {StatusCode::InvalidHandle, "unknown buffer"};
+}
+Result<void*> KernelDriverBackend::mapBuffer(BackendBufferHandle id) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  for (auto& b : buffers_)
+    if (b.handle == id && !b.retry) {
+      if (b.maps == SIZE_MAX) return Status{StatusCode::Busy, "mapping limit"};
+      if (!b.maps)
+        if (int e = Map(file_.fd, b))
+          return Status{StatusCode::IoError, "mmap errno=" + std::to_string(e)};
+      ++b.maps;
+      return b.address;
+    }
+  return Status{StatusCode::InvalidHandle, "unknown buffer"};
+}
+Status KernelDriverBackend::unmapBuffer(BackendBufferHandle id) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  for (auto& b : buffers_)
+    if (b.handle == id) {
+      if (!b.maps) return {StatusCode::InvalidArgument, "unmapped"};
+      if (b.maps == 1) {
+        if (int e = Unmap(b))
+          return {StatusCode::IoError, "munmap errno=" + std::to_string(e)};
+        b.address = nullptr;
+      }
+      --b.maps;
+      return {};
+    }
+  return {StatusCode::InvalidHandle, "unknown buffer"};
 }
 int KernelDriverBackend::SubmitJob(int fd, uint32_t handle,
                                    const BackendCommand& cmd, uint64_t* seq) {
@@ -436,6 +551,9 @@ void KernelDriverBackend::shutdown() noexcept {
   std::lock_guard<std::mutex> lock(mutex_);
   File closing(std::exchange(file_.fd, -1));
   File wake(std::exchange(wake_.fd, -1));
+  for (auto& b : buffers_)
+    if (b.maps) (void)Unmap(b);
+  buffers_.clear();
   jobs_.clear();
   contexts_.clear();
   limits_ = {};

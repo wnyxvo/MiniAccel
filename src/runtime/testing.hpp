@@ -13,6 +13,8 @@ class Device;
 class Task;
 namespace internal {
 class IBackend;
+const TaskRecord* dispatchRecordForTest() noexcept;
+const TaskRecord* recordForTest(const Task& task) noexcept;
 void injectKernelForTest(std::shared_ptr<IBackend> backend);
 // Test-build-only controls; a paused backend must be resumed before shutdown.
 void pauseCpuExecutionsForTest(const Device& device);

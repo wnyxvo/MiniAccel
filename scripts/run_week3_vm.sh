@@ -9,6 +9,8 @@ if [[ ! -r "$kernel" ]]; then
   echo "Set KERNEL to a readable kernel image matching the module build." >&2
   exit 1
 fi
+pkg="${QEMU_PKG:-$out/pkg/usr}"
+if [[ -n ${VM_ARCHIVE:-} ]]; then out="$VM_ARCHIVE"; fi
 mkdir -p "$out"
 root=$(mktemp -d "$out/root.XXXXXX")
 trap 'rm -rf "$root"' EXIT
@@ -34,6 +36,16 @@ elif [[ -n "${ASYNC_BIN:-}" ]]; then
   bins+=("$ASYNC_BIN")
   pass="WEEK4 PASS"
 fi
+if [[ -n ${WEEK6_MODE:-} ]]; then
+  case $WEEK6_MODE in
+    st005) bins+=("$WEEK6_BUILD/test_kernel_backpressure") ;;
+    stress) bins+=("$WEEK6_BUILD/test_kernel_stress") ;;
+    functional) bins+=("$WEEK6_BUILD/test_kernel_stress" "$WEEK6_BUILD/test_kernel_mmap" "$WEEK6_BUILD/kernel_buffer" "$WEEK6_BUILD/test_runtime_kernel") ;;
+    bench) bins+=("$WEEK6_BUILD/miniaccel_bench" "$WEEK6_BUILD/miniaccel_buffer_bench") ;;
+  esac
+  echo "$WEEK6_MODE" > "$root/week6"
+  pass="WEEK6 $WEEK6_MODE PASS"
+fi
 for bin in "${bins[@]}"; do
   cp "$bin" "$root/bin/"
   ldd "$bin" | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}' |
@@ -42,7 +54,6 @@ done
 (cd "$root" && find . -print0 | cpio --null -o -H newc | gzip -1) > "$out/initrd.gz"
 qemu=(qemu-system-x86_64)
 if ! command -v qemu-system-x86_64 >/dev/null; then
-  pkg="$out/pkg/usr"
   qemu=(env QEMU_MODULE_DIR="$pkg/lib/x86_64-linux-gnu/qemu" LD_LIBRARY_PATH="$pkg/lib/x86_64-linux-gnu"
         "$pkg/bin/qemu-system-x86_64" -L "$pkg/share/qemu"
         -bios "$pkg/share/seabios/bios-256k.bin")
@@ -51,5 +62,5 @@ timeout "${VM_TIMEOUT:-180s}" "${qemu[@]}" -machine accel=tcg -cpu max -smp 2 -m
   -snapshot -nodefaults -no-reboot -display none -serial stdio -nic none \
   -kernel "$kernel" -initrd "$out/initrd.gz" \
   -append 'console=ttyS0 quiet loglevel=3 panic=-1' 2>&1 |
-  tr -d '\r' | tee "$out/serial.log"
+  stdbuf -oL tr -d '\r' | tee "$out/serial.log"
 grep -qx "$pass" "$out/serial.log"
