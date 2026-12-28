@@ -20,6 +20,7 @@ cat /sys/class/mini_accel/mini_accel/dev
 export UBSAN_OPTIONS=halt_on_error=1
 if test -f /week6; then
   case $(cat /week6) in
+    st005) test_kernel_backpressure native; test_kernel_backpressure runtime ;;
     stress) test_kernel_stress ;;
     functional) test_kernel_mmap; kernel_buffer; test_runtime_kernel control; test_kernel_stress matrix ;;
     bench)

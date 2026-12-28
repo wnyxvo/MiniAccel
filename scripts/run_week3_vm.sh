@@ -9,7 +9,7 @@ if [[ ! -r "$kernel" ]]; then
   echo "Set KERNEL to a readable kernel image matching the module build." >&2
   exit 1
 fi
-pkg="$out/pkg/usr"
+pkg="${QEMU_PKG:-$out/pkg/usr}"
 if [[ -n ${VM_ARCHIVE:-} ]]; then out="$VM_ARCHIVE"; fi
 mkdir -p "$out"
 root=$(mktemp -d "$out/root.XXXXXX")
@@ -38,6 +38,7 @@ elif [[ -n "${ASYNC_BIN:-}" ]]; then
 fi
 if [[ -n ${WEEK6_MODE:-} ]]; then
   case $WEEK6_MODE in
+    st005) bins+=("$WEEK6_BUILD/test_kernel_backpressure") ;;
     stress) bins+=("$WEEK6_BUILD/test_kernel_stress") ;;
     functional) bins+=("$WEEK6_BUILD/test_kernel_stress" "$WEEK6_BUILD/test_kernel_mmap" "$WEEK6_BUILD/kernel_buffer" "$WEEK6_BUILD/test_runtime_kernel") ;;
     bench) bins+=("$WEEK6_BUILD/miniaccel_bench" "$WEEK6_BUILD/miniaccel_buffer_bench") ;;

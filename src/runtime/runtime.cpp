@@ -28,6 +28,8 @@ struct Node;
 struct DeviceState;
 #ifndef NDEBUG
 thread_local std::shared_ptr<IBackend> next_kernel_for_test;
+thread_local const TaskRecord* dispatch_record = nullptr;
+const TaskRecord* dispatchRecordForTest() noexcept { return dispatch_record; }
 void injectKernelForTest(std::shared_ptr<IBackend> backend) {
   next_kernel_for_test = std::move(backend);
 }
@@ -246,6 +248,9 @@ struct Factory {
   static TaskTimes taskTimes(const Task& task) { return task.record_->times(); }
 #ifndef NDEBUG
   /// Debug 构建专用：提取底层 CpuBackend 与 TaskTimes 供确定性测试使用
+  static const TaskRecord* record(const Task& task) noexcept {
+    return task.record_.get();
+  }
   static std::shared_ptr<CpuBackend> cpuBackend(const Device& device) {
     return std::dynamic_pointer_cast<CpuBackend>(device.state_->backend);
   }
@@ -642,7 +647,13 @@ void DeviceState::schedulerLoop() {
     // 不会抢先消费
     std::unique_lock<std::mutex> route_lock(routing_mutex);
     const auto submitted_ns = steadyNowNs();
+#ifndef NDEBUG
+    dispatch_record = node->record.get();
+#endif
     auto status = backend->submit(backend_context, node->command, &backend_id);
+#ifndef NDEBUG
+    dispatch_record = nullptr;
+#endif
 
     lock.lock();
     if (status.ok()) {
@@ -1504,6 +1515,9 @@ void resumeCpuDelaysForTest(const Device& device) {
 }
 void failNextCpuExecutionForTest(const Device& device) {
   if (auto cpu = Factory::cpuBackend(device)) cpu->failNextExecutionForTest();
+}
+const TaskRecord* recordForTest(const Task& task) noexcept {
+  return Factory::record(task);
 }
 uint64_t contextIdForTest(const Context& context) {
   return Factory::contextId(context);
