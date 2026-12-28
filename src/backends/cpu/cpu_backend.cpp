@@ -1,6 +1,5 @@
 #include "backends/cpu/cpu_backend.hpp"
 
-#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -10,6 +9,7 @@
 #include <stdexcept>
 #include <system_error>
 #include <thread>
+#include <type_traits>
 namespace miniaccel::internal {
 struct CpuBackend::Buffer {
   uint64_t context;
@@ -23,7 +23,12 @@ CpuBackend::CpuBackend(size_t workers, size_t queue_capacity,
                        size_t completion_capacity)
     : worker_count_(workers),
       queue_capacity_(queue_capacity),
-      slots_(completion_capacity) {
+      slots_(completion_capacity),
+      free_(completion_capacity),
+      ready_(completion_capacity),
+      free_count_(completion_capacity) {
+  for (size_t i = 0; i < completion_capacity; ++i)
+    free_[i] = completion_capacity - 1 - i;
   if (!workers || workers > 1024 || !queue_capacity || !completion_capacity)
     throw std::invalid_argument("invalid backend capacity");
 }
@@ -222,18 +227,25 @@ Status CpuBackend::submit(BackendContextHandle ctx, const BackendCommand& cmd,
 #endif
     return {StatusCode::QueueFull, "context inflight full"};
   }
-  auto slot = std::find_if(slots_.begin(), slots_.end(), [this](const Slot& s) {
+  if (!free_count_) return {StatusCode::QueueFull, "completion slots full"};
+  if (!next_task_) return {StatusCode::InternalError, "task ids exhausted"};
+  size_t index = free_[free_count_ - 1];
+  auto* slot = &slots_[index];
+#ifdef MINIACCEL_SLOT_STATS
+  ++probes_;
+#endif
+  auto id = next_task_;
+  bool reserved = false;
+  auto rollback = [&]() noexcept {
+    if (!reserved) return;
+    slot->used = false;
+    free_[free_count_++] = index;
 #ifdef MINIACCEL_SLOT_STATS
     ++probes_;
 #endif
-    return !s.used;
-  });
-  if (slot == slots_.end())
-    return {StatusCode::QueueFull, "completion slots full"};
-  if (!next_task_) return {StatusCode::InternalError, "task ids exhausted"};
-  size_t index = static_cast<size_t>(slot - slots_.begin());
-  auto id = next_task_;
-  bool reserved = false;
+    --context->second.inflight;
+    reserved = false;
+  };
   try {
     // All potentially allocating objects are prepared before making the job
     // visible.
@@ -284,6 +296,7 @@ Status CpuBackend::submit(BackendContextHandle ctx, const BackendCommand& cmd,
     job.failure = [this, index, ctx](Status status) noexcept {
       complete(index, ctx, std::move(status));
     };
+    --free_count_;
     slot->used = true;
     slot->done = false;
     slot->completion.id = id;
@@ -291,16 +304,15 @@ Status CpuBackend::submit(BackendContextHandle ctx, const BackendCommand& cmd,
     reserved = true;
     auto result = pool_->submit(std::move(job));
     if (!result.ok()) {
-      slot->used = false;
-      --context->second.inflight;
+      rollback();
       return result;
     }
   } catch (const std::bad_alloc&) {
-    if (reserved) {
-      slot->used = false;
-      --context->second.inflight;
-    }
+    rollback();
     return {StatusCode::OutOfMemory, "work allocation failed"};
+  } catch (...) {
+    rollback();
+    throw;
   }
   next_task_ = id == UINT64_MAX ? 0 : id + 1;
   *out = id;
@@ -319,6 +331,13 @@ void CpuBackend::complete(size_t index, BackendContextHandle ctx,
           std::chrono::steady_clock::now().time_since_epoch())
           .count());
   slot.done = true;
+  // The reserved slot itself guarantees at least one free FIFO position.
+  ready_[tail_] = index;
+  if (++tail_ == ready_.size()) tail_ = 0;
+  ++ready_count_;
+#ifdef MINIACCEL_SLOT_STATS
+  ++probes_;
+#endif
   --contexts_.at(ctx).inflight;
   completion_cv_.notify_all();
 }
@@ -326,15 +345,7 @@ Status CpuBackend::pollCompletions(std::vector<BackendCompletion>& out,
                                    int timeout_ms) {
   if (timeout_ms < -1) return {StatusCode::InvalidArgument, "invalid timeout"};
   std::unique_lock<std::mutex> lock(mutex_);
-  auto ready = [this] {
-    return stopped_ ||
-           std::any_of(slots_.begin(), slots_.end(), [this](const Slot& s) {
-#ifdef MINIACCEL_SLOT_STATS
-             ++probes_;
-#endif
-             return s.done;
-           });
-  };
+  auto ready = [this] { return stopped_ || ready_count_; };
   if (timeout_ms < 0)
     completion_cv_.wait(lock, ready);
   else if (!completion_cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
@@ -342,24 +353,28 @@ Status CpuBackend::pollCompletions(std::vector<BackendCompletion>& out,
     return {StatusCode::Timeout, "completion wait timed out"};
 #ifdef MINIACCEL_SLOT_STATS
   auto start = std::chrono::steady_clock::now();
-  probes_ += 2 * slots_.size();
 #endif
-  size_t count = 0;
-  for (const auto& s : slots_)
-    if (s.done) ++count;
+  const auto count = ready_count_;
   if (!count) return {StatusCode::Closed, "backend drained"};
+  if (count > out.max_size() - out.size())
+    return {StatusCode::OutOfMemory, "completion output too large"};
   try {
     out.reserve(out.size() + count);
   } catch (const std::bad_alloc&) {
     return {StatusCode::OutOfMemory, "completion output allocation failed"};
   }
-  for (auto& s : slots_)
-    if (s.done) {
-      out.push_back(std::move(s.completion));
-      s.done = false;
-      s.used = false;
-    }
+  static_assert(std::is_nothrow_move_constructible_v<BackendCompletion>);
+  while (ready_count_) {
+    auto index = ready_[head_];
+    auto& slot = slots_[index];
+    out.push_back(std::move(slot.completion));
+    if (++head_ == ready_.size()) head_ = 0;
+    --ready_count_;
+    slot.used = slot.done = false;
+    free_[free_count_++] = index;
+  }
 #ifdef MINIACCEL_SLOT_STATS
+  probes_ += 2 * count;
   ++batches_;
   drained_ += count;
   service_ns_ += std::chrono::duration_cast<std::chrono::nanoseconds>(
