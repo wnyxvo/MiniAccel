@@ -55,9 +55,6 @@ class CpuBackend final : public IBackend {
   std::condition_variable completion_cv_;
   std::unique_ptr<ThreadPool> pool_;
   std::vector<Slot> slots_;
-  // Under mutex_: each slot is on the free stack, reserved, or in the FIFO.
-  std::vector<size_t> free_, ready_;
-  size_t free_count_, head_{}, tail_{}, ready_count_{};
 #ifdef MINIACCEL_SLOT_STATS
   uint64_t probes_{}, batches_{}, drained_{}, service_ns_{};
 #endif
