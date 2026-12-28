@@ -4,8 +4,13 @@ set -euo pipefail
 [[ $# == 3 ]] || exit 2
 mkdir -p "$(dirname "$3")"
 mkdir "$3"
-for spec in 1-1 4-1 8-1 16-1 32-1 64-1 32-4; do
-  for i in {1..5}; do
+specs=(1-1 4-1 8-1 16-1 32-1 64-1 32-4)
+if [[ ${FINAL_PAIRS:-0} == 1 ]]; then specs+=(1-1-1 1-1-16); fi
+for spec in "${specs[@]}"; do
+  IFS=- read -r streams producers pending <<<"$spec"
+  rounds=5
+  if [[ ${FINAL_PAIRS:-0} == 1 && $spec == 64-1 ]]; then rounds=10; fi
+  for ((i=1;i<=rounds;i++)); do
     order=(A B)
     if (( i % 2 == 0 )); then order=(B A); fi
     for variant in "${order[@]}"; do
@@ -14,7 +19,7 @@ for spec in 1-1 4-1 8-1 16-1 32-1 64-1 32-4; do
       out="$3/$spec/$variant/$i"
       mkdir -p "$out"
       cmd=(timeout 240 "$bin" --backend cpu --workload nop --contexts 1
-           --producers "${spec#*-}" --streams "${spec%-*}" --max-pending 256
+           --producers "$producers" --streams "$streams" --max-pending "${pending:-256}"
            --max-inflight 16 --warmup 200 --iterations 10000 --runs 1 --output "$out")
       rc=0
       "${cmd[@]}" >"$out/log" 2>&1 || rc=$?

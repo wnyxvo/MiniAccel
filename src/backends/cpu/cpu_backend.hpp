@@ -55,6 +55,9 @@ class CpuBackend final : public IBackend {
   std::condition_variable completion_cv_;
   std::unique_ptr<ThreadPool> pool_;
   std::vector<Slot> slots_;
+#ifdef MINIACCEL_SLOT_STATS
+  uint64_t probes_{}, batches_{}, drained_{}, service_ns_{};
+#endif
   std::unordered_map<uint64_t, Context> contexts_;
   std::unordered_map<uint64_t, std::shared_ptr<Buffer>> buffers_;
   uint64_t next_context_{1}, next_buffer_{1}, next_task_{1};
